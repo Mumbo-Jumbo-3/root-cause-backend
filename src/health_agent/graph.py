@@ -9,7 +9,9 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, field_validator
 
+from health_agent.attribution import citation_weights, cited_sources
 from health_agent.config import Settings
+from health_agent.metering import ensure_search_usage, metered, record_usage
 from health_agent.models import (
     get_claude_classifier_model,
     get_claude_judge_model,
@@ -26,18 +28,15 @@ from health_agent.state import AgentState
 from health_agent.trace import (
     TRACE_RESET,
     TRACE_VERSION,
-    archive_document,
     cited_text_and_citations,
     doc_id,
-    doc_info,
     docs_detail,
     filter_uncited_urls,
-    finding_document,
-    finding_items,
     findings_detail,
     grok_cited_urls,
     phase_event,
     post_urls,
+    synthesis_documents,
 )
 from health_agent.x_posts import attach_posts
 
@@ -361,7 +360,7 @@ Evidence is attached as documents from up to four channels:
 3. Trusted women's-health X accounts (only present for women's-health questions)
 4. Broader X search (may be absent)
 
-Each X document holds the posts behind one finding; its context summarizes the finding
+Each X document holds one source post. Its context summarizes the finding
 and why it matters. Ground claims in what the posts say, not in the summary, and use
 posts as evidence, not as prose to repeat verbatim. A document with no posts holds only
 the summary, because its posts were unavailable.
@@ -397,7 +396,10 @@ Do not include any text outside the JSON object."""
 
     def classify_womens_health(state: AgentState):
         _emit_phase("classify_womens_health", "started")
-        turn_start = {"trace": TRACE_RESET, "run_started_at": time.time()}
+        turn_start = {
+            "trace": TRACE_RESET, "run_started_at": time.time(),
+            "synthesis_ok": False, "creator_weights": [], "answer_sources": [],
+        }
         *history, last_message = state["messages"]
         latest = _message_text(last_message)
         transcript = _conversation_transcript(history)
@@ -413,6 +415,7 @@ Do not include any text outside the JSON object."""
                     HumanMessage(content=classifier_user),
                 ]
             )
+            record_usage("anthropic", settings.anthropic_classifier_model, raw.usage_metadata)
             parsed = _parse_json_content(_extract_raw_content(raw))
             result = QuestionAnalysis(**parsed)
             # A first message is researched verbatim; only follow-ups are rewritten.
@@ -465,6 +468,7 @@ Do not include any text outside the JSON object."""
                     HumanMessage(content=question),
                 ]
             )
+            ensure_search_usage(settings.trusted_xai_model, raw)
             content = _extract_raw_content(raw)
             try:
                 parsed = _parse_json_content(content)
@@ -529,6 +533,7 @@ Do not include any text outside the JSON object."""
                     HumanMessage(content=question),
                 ]
             )
+            ensure_search_usage(settings.trusted_xai_model, raw)
             content = _extract_raw_content(raw)
             try:
                 parsed = _parse_json_content(content)
@@ -595,6 +600,7 @@ Do not include any text outside the JSON object."""
                     HumanMessage(content=question),
                 ]
             )
+            ensure_search_usage(settings.unrestricted_xai_model, raw)
             content = _extract_raw_content(raw)
             try:
                 parsed = _parse_json_content(content)
@@ -776,6 +782,7 @@ Do not include any text outside the JSON object."""
             raw = judge.invoke(
                 [SystemMessage(content=judge_system), HumanMessage(content=judge_user)]
             )
+            record_usage("anthropic", settings.anthropic_judge_model, raw.usage_metadata)
             parsed = _parse_json_content(_extract_raw_content(raw))
             sufficient = bool(parsed.get("sufficient", False))
             reason = str(parsed.get("reason", "")).strip()
@@ -821,13 +828,7 @@ Do not include any text outside the JSON object."""
 
         # Evidence goes to Claude as citable documents; evidence_ids[i] names
         # document i so citations resolve back to items in the research trace.
-        documents: list[dict] = []
-        evidence_ids: list[str] = []
-        for doc in state["merged_rag_docs"]:
-            info = doc_info(doc)
-            documents.append(archive_document(info))
-            evidence_ids.append(str(info["id"]))
-        archive_count = len(documents)
+        archive_count = len(state["merged_rag_docs"])
         x_channels = [
             ("Trusted X accounts", "x-trusted", state.get("trusted_search_findings", []))
         ]
@@ -843,10 +844,10 @@ Do not include any text outside the JSON object."""
             x_channels.append(
                 ("Broader X search", "x-broad", state.get("unrestricted_search_findings", []))
             )
-        for channel, prefix, findings in x_channels:
-            for finding, item in zip(findings, finding_items(findings, prefix)):
-                documents.append(finding_document(item, channel, finding.get("posts", [])))  # type: ignore[arg-type]
-                evidence_ids.append(str(item["id"]))
+        evidence = synthesis_documents(state["merged_rag_docs"], x_channels)
+        documents = [item.document for item in evidence]
+        evidence_ids = [item.evidence_id for item in evidence]
+        sources = [item.source for item in evidence]
 
         _emit_phase("synthesize", "started", detail={"evidence": evidence_ids})
 
@@ -912,6 +913,7 @@ Do not include any text outside the JSON object."""
         )
 
         response = claude.invoke(messages)
+        record_usage("anthropic", settings.anthropic_synthesis_model, response.usage_metadata)
         text, citations = cited_text_and_citations(response.content, evidence_ids)
         content_blocks = (
             len(response.content) if isinstance(response.content, list) else None
@@ -926,7 +928,8 @@ Do not include any text outside the JSON object."""
             repr(response.content)[:500],
         )
 
-        if not text.strip():
+        synthesis_ok = bool(text.strip()) and text.strip() != SYNTHESIS_FALLBACK_TEXT
+        if not synthesis_ok:
             logger.warning(
                 "claude_synthesize returned empty content; emitting fallback. raw=%s",
                 repr(response.content)[:2000],
@@ -934,7 +937,8 @@ Do not include any text outside the JSON object."""
             text, citations = SYNTHESIS_FALLBACK_TEXT, []
 
         completed = _complete_phase(
-            "synthesize", {"status": STATUS_SUCCESS}, {"evidence": evidence_ids}
+            "synthesize", {"status": STATUS_SUCCESS if synthesis_ok else STATUS_ERROR},
+            {"evidence": evidence_ids},
         )
         research_trace = {
             "version": TRACE_VERSION,
@@ -949,18 +953,24 @@ Do not include any text outside the JSON object."""
             response_metadata=response.response_metadata,
             usage_metadata=response.usage_metadata,
         )
-        return {"messages": [answer], **completed}
+        return {
+            "messages": [answer],
+            **completed,
+            "synthesis_ok": synthesis_ok,
+            "creator_weights": citation_weights(response.content, sources) if synthesis_ok else [],
+            "answer_sources": cited_sources(response.content, sources) if synthesis_ok else [],
+        }
 
     graph = StateGraph(AgentState)
-    graph.add_node("classify_womens_health", classify_womens_health)
-    graph.add_node("trusted_grok_search", trusted_grok_search)
-    graph.add_node("womens_health_grok_search", womens_health_grok_search)
-    graph.add_node("unrestricted_grok_search", unrestricted_grok_search)
-    graph.add_node("rag_retrieve_base", rag_retrieve_base)
-    graph.add_node("rag_retrieve_enrich", rag_retrieve_enrich)
-    graph.add_node("rag_merge", rag_merge)
-    graph.add_node("sufficiency_gate", sufficiency_gate)
-    graph.add_node("claude_synthesize", claude_synthesize)
+    graph.add_node("classify_womens_health", metered(classify_womens_health, reset=True))
+    graph.add_node("trusted_grok_search", metered(trusted_grok_search))
+    graph.add_node("womens_health_grok_search", metered(womens_health_grok_search))
+    graph.add_node("unrestricted_grok_search", metered(unrestricted_grok_search))
+    graph.add_node("rag_retrieve_base", metered(rag_retrieve_base))
+    graph.add_node("rag_retrieve_enrich", metered(rag_retrieve_enrich))
+    graph.add_node("rag_merge", metered(rag_merge))
+    graph.add_node("sufficiency_gate", metered(sufficiency_gate))
+    graph.add_node("claude_synthesize", metered(claude_synthesize))
 
     graph.add_edge(START, "classify_womens_health")
     graph.add_edge("classify_womens_health", "trusted_grok_search")

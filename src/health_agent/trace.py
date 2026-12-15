@@ -8,6 +8,7 @@ share link renders the identical trace and can resolve the answer's citations.
 
 import hashlib
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.documents import Document
@@ -244,7 +245,7 @@ def phase_event(
 
 
 def finding_document(
-    item: dict[str, object], channel: str, posts: list[dict[str, str]]
+    item: dict[str, object], channel: str, post: dict | None
 ) -> dict[str, object]:
     """A citable Claude document for one X finding.
 
@@ -254,8 +255,9 @@ def finding_document(
     handles = item.get("handles") or []
     title = channel + (f" — {', '.join('@' + h for h in handles)}" if handles else "")  # type: ignore[union-attr]
     why = f"Why it matters: {item['relevance']}"
-    if posts:
-        data = "\n\n".join(f"@{post['handle']}: {post['text']}" for post in posts)
+    if post:
+        title = f"{channel} — @{post['handle']}"
+        data = f"@{post['handle']}: {post['text']}"
         context = f"Summary: {item['claim']}\n{why}"
     else:
         data, context = str(item["claim"]), why
@@ -281,6 +283,46 @@ def archive_document(info: dict[str, object]) -> dict[str, object]:
     if info.get("section"):
         document["context"] = "Section: " + " > ".join(info["section"])  # type: ignore[arg-type]
     return document
+
+
+# Curated archive authors only. Never attribute by matching a handle in a URL.
+# Confirmed from X syndication for statuses 1405591477418225664 and 1557572977289469952.
+ARCHIVE_CREATORS = {"Grimhood": {"x_user_id": "1706137237", "handle": "grimhood"}}
+
+
+@dataclass(frozen=True)
+class Evidence:
+    # Keep attribution metadata out of the provider's document schema.
+    document: dict
+    evidence_id: str
+    source: dict
+
+
+def synthesis_documents(archive: list[Document], channels: list[tuple]) -> list[Evidence]:
+    """One citable document per archive chunk or distinct fetched status ID."""
+    evidence = []
+    for doc in archive:
+        info = doc_info(doc)
+        document = archive_document(info)
+        source = {"title": document["title"], **ARCHIVE_CREATORS.get(info["author"], {})}
+        evidence.append(Evidence(document, str(info["id"]), source))
+
+    seen = set()
+    for channel, prefix, findings in channels:
+        for finding, item in zip(findings, finding_items(findings, prefix)):
+            for post in finding.get("posts") or [None]:
+                source = {}
+                if post:
+                    status_id = tweet_status_id(post.get("url", ""))
+                    if status_id and status_id in seen:
+                        continue
+                    if status_id:
+                        seen.add(status_id)
+                    source = {k: post[k] for k in ("handle", "url", "x_user_id") if post.get(k)}
+                document = finding_document(item, channel, post)
+                source["title"] = document["title"]
+                evidence.append(Evidence(document, str(item["id"]), source))
+    return evidence
 
 
 def cited_text_and_citations(
