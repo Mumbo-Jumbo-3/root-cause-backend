@@ -47,6 +47,18 @@ def upgrade() -> None:
             PRIMARY KEY (billing_record_id, x_user_id)
         );
         CREATE INDEX ix_attributions_creator ON query_creator_attributions (x_user_id);
+        -- One research run per user at a time, across processes. Stale rows expire.
+        CREATE TABLE active_runs (
+            user_id uuid PRIMARY KEY REFERENCES users(id),
+            run_id uuid NOT NULL,
+            started_at timestamptz NOT NULL DEFAULT now()
+        );
+        -- Stripe retries and replays: deduplicate the event and the session independently.
+        CREATE TABLE stripe_events (
+            event_id text PRIMARY KEY,
+            type text NOT NULL,
+            received_at timestamptz NOT NULL DEFAULT now()
+        );
     """)
     for table in ("query_billing_records", "query_creator_attributions"):
         op.execute(f"""
@@ -57,6 +69,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("stripe_events")
+    op.drop_table("active_runs")
     op.drop_table("query_creator_attributions")
     op.drop_table("query_billing_records")
     op.drop_table("creator_accounts")

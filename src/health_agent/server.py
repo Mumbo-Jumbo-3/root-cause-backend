@@ -6,8 +6,6 @@ endpoints, backed by AsyncPostgresSaver for durable thread persistence.
 
 from __future__ import annotations
 
-import asyncio
-import json
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -15,12 +13,11 @@ from typing import Any, AsyncIterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from langchain_core.messages import BaseMessage
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import desc, select
-from sse_starlette.sse import EventSourceResponse
 
+from health_agent import billing, runs
 from health_agent.agent_auth import router as agent_router
 from health_agent.auth import Principal, require_privy
 from health_agent.config import get_settings
@@ -60,31 +57,6 @@ def _truncate(text: str, limit: int) -> str:
     return text[: limit - 1].rstrip() + "…"
 
 
-def _serialize_messages(messages: list[Any]) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for msg in messages:
-        if isinstance(msg, BaseMessage):
-            base: dict[str, Any] = {
-                "id": msg.id,
-                "type": msg.type,
-                "content": msg.content,
-            }
-            if msg.type == "ai":
-                tool_calls = getattr(msg, "tool_calls", None)
-                if tool_calls:
-                    base["tool_calls"] = tool_calls
-                for key in ("research_trace", "citations"):
-                    if msg.additional_kwargs.get(key):
-                        base[key] = msg.additional_kwargs[key]
-            elif msg.type == "tool":
-                base["tool_call_id"] = getattr(msg, "tool_call_id", None)
-                base["name"] = getattr(msg, "name", None)
-            out.append(base)
-        elif isinstance(msg, dict):
-            out.append(msg)
-    return out
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -114,6 +86,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan, title="health-agent")
+app.include_router(runs.router)
+app.include_router(billing.router)
 app.include_router(agent_router)
 app.include_router(oauth_router)
 app.add_route("/mcp", AgentTransport())
@@ -240,7 +214,7 @@ async def get_thread_state(
     graph = request.app.state.graph
     snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
     values = snapshot.values or {}
-    messages = _serialize_messages(values.get("messages", []))
+    messages = runs.private_messages(values, user_id, thread_id)
 
     return JSONResponse(
         {
@@ -253,149 +227,6 @@ async def get_thread_state(
             ),
         }
     )
-
-
-def _bump_thread(thread_id: str, user_id: uuid.UUID, first_message: str | None) -> None:
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
-        row = session.get(Thread, thread_id)
-        if row is None:
-            title = _truncate(first_message or "", THREAD_TITLE_LIMIT)
-            session.add(Thread(thread_id=thread_id, user_id=user_id, title=title))
-            session.commit()
-            return
-        if row.user_id != user_id:
-            raise HTTPException(status_code=403, detail="forbidden")
-        if not row.title and first_message:
-            row.title = _truncate(first_message, THREAD_TITLE_LIMIT)
-        session.add(row)
-        session.commit()
-
-
-def _first_text_from_input(inp: Any) -> str | None:
-    if not isinstance(inp, dict):
-        return None
-    messages = inp.get("messages")
-    if isinstance(messages, list):
-        for msg in messages:
-            if isinstance(msg, dict):
-                content = msg.get("content")
-                if isinstance(content, str) and content.strip():
-                    return content
-    if isinstance(inp.get("content"), str):
-        return inp["content"]
-    return None
-
-
-def _token_payloads(content: Any) -> list[dict[str, Any]]:
-    """Split a streamed message chunk into token events.
-
-    With cited documents Claude streams indexed text blocks; `block` lets the
-    client anchor each block's `citations` at the end of that block's text.
-    """
-    if not isinstance(content, list):
-        text = str(content or "")
-        return [{"content": text}] if text else []
-    payloads: list[dict[str, Any]] = []
-    for block in content:
-        if not isinstance(block, dict) or block.get("type") != "text":
-            continue
-        payload: dict[str, Any] = {"content": block.get("text") or ""}
-        if isinstance(block.get("index"), int):
-            payload["block"] = block["index"]
-        citations = [
-            {"document_index": c.get("document_index"), "cited_text": c.get("cited_text", "")}
-            for c in block.get("citations") or []
-            if isinstance(c, dict) and isinstance(c.get("document_index"), int)
-        ]
-        if citations:
-            payload["citations"] = citations
-        if payload["content"] or citations:
-            payloads.append(payload)
-    return payloads
-
-
-async def _stream_events(
-    graph: Any,
-    input_payload: Any,
-    config: dict[str, Any],
-) -> AsyncIterator[dict[str, str]]:
-    try:
-        async for mode, chunk in graph.astream(
-            input_payload,
-            config=config,
-            stream_mode=["messages", "updates", "custom"],
-        ):
-            if mode == "messages":
-                message_chunk, metadata = chunk
-                if not isinstance(message_chunk, BaseMessage):
-                    continue
-                tags = (metadata or {}).get("tags") or []
-                if "nostream" in tags:
-                    continue
-                node = (metadata or {}).get("langgraph_node")
-                for token in _token_payloads(message_chunk.content):
-                    yield {"event": "token", "data": json.dumps({**token, "node": node})}
-            elif mode == "updates":
-                yield {
-                    "event": "update",
-                    "data": json.dumps(
-                        {
-                            "nodes": list(chunk.keys()) if isinstance(chunk, dict) else [],
-                        }
-                    ),
-                }
-            elif mode == "custom":
-                if not isinstance(chunk, dict) or chunk.get("kind") != "phase":
-                    continue
-                phase = chunk.get("phase")
-                status = chunk.get("status")
-                meta = chunk.get("meta") or {}
-                logger.debug(
-                    "phase event: phase=%s status=%s meta=%s", phase, status, meta
-                )
-                event = {"phase": phase, "status": status, "meta": meta}
-                if chunk.get("detail") is not None:
-                    event["detail"] = chunk["detail"]
-                yield {"event": "phase", "data": json.dumps(event)}
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        logger.exception("stream failed")
-        yield {"event": "error", "data": json.dumps({"error": str(exc)})}
-        return
-
-    snapshot = await graph.aget_state(config)
-    values = snapshot.values or {}
-    messages = _serialize_messages(values.get("messages", []))
-    yield {
-        "event": "values",
-        "data": json.dumps({"messages": messages}),
-    }
-    yield {"event": "done", "data": "{}"}
-
-
-@app.post("/runs/stream")
-async def runs_stream(request: Request, user_id: uuid.UUID = Depends(_user_id)) -> EventSourceResponse:
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid json")
-
-    thread_id = body.get("thread_id") if isinstance(body, dict) else None
-    input_payload = body.get("input") if isinstance(body, dict) else None
-    if not isinstance(thread_id, str) or not thread_id:
-        raise HTTPException(status_code=400, detail="thread_id required")
-    if input_payload is None:
-        raise HTTPException(status_code=400, detail="input required")
-
-    first_text = _first_text_from_input(input_payload)
-    _bump_thread(thread_id, user_id, first_text)
-
-    graph = request.app.state.graph
-    config = {"configurable": {"thread_id": thread_id}, "metadata": {"user_id": str(user_id)}}
-
-    return EventSourceResponse(_stream_events(graph, input_payload, config))
 
 
 # ---- Ported from http_app.py -------------------------------------------------
@@ -472,7 +303,7 @@ async def get_share_state(request: Request, share_id: str) -> JSONResponse:
     graph = request.app.state.graph
     snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
     values = snapshot.values or {}
-    messages = _serialize_messages(values.get("messages", []))
+    messages = runs.serialize_messages(values.get("messages", []))
     return JSONResponse({"values": {"messages": messages}})
 
 

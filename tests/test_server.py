@@ -49,7 +49,7 @@ async def test_lifespan_checks_connections_before_checkout(monkeypatch):
 
 
 def test_token_payloads_carry_block_index_and_citations():
-    from health_agent.server import _token_payloads
+    from health_agent.runs import _token_payloads
 
     assert _token_payloads("plain") == [{"content": "plain"}]
     assert _token_payloads(

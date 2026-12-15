@@ -1,6 +1,8 @@
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -11,6 +13,13 @@ class Settings(BaseSettings):
     frontend_url: str = "https://rootcausehealth.xyz"
     privy_app_id: str = ""
     privy_app_secret: str = ""
+    frontend_url: str = "https://rootcausehealth.xyz"
+    billing_multiplier: Decimal = Field(default=Decimal("3"), ge=0)
+    minimum_balance_micro_usd: int = Field(default=250_000, ge=0)
+    # A run lock older than this is treated as abandoned by a crashed process.
+    run_lock_ttl_seconds: int = Field(default=900, gt=0)
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
     voyage_api_key: str = ""
     anthropic_api_key: str = ""
     xai_api_key: str = ""
