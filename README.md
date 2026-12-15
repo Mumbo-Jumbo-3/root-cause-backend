@@ -116,6 +116,14 @@ uv run uvicorn health_agent.server:app --port 2024
 uv run pytest
 ```
 
+Set `TEST_DATABASE_URL` to a dedicated Postgres instance with pgvector installed and a role allowed to create databases. The integration tests create and drop a database per test and skip when the variable is unset. They never fall back to `DATABASE_URL`.
+
+### Privy and account migration
+
+Set `PRIVY_APP_ID` to the frontend's Privy app ID and keep `PRIVY_APP_SECRET` on the server. Use a bearer [access token](https://docs.privy.io/authentication/user-authentication/access-tokens) for private endpoints. The backend checks the signature against cached Privy keys and [looks up the user](https://docs.privy.io/api-reference/users/get) on each request to check current email and X links. A user's numeric X subject establishes ownership. Public share links, featured articles and nutrients remain readable without signing in.
+
+Back up the database and drain old backend traffic before applying `20261215_01`. This migration replaces the owner key in place and requires a backup restore to roll back. Disable the retired Clerk webhook relay and remove its secrets. Check that legacy users have accurate email addresses before the cutover. On first authenticated access, a unique verified email can recover an unbound legacy account. Review rows with `ambiguous_legacy_email` manually. Conflicting identities receive HTTP 409. Legacy users without a matching address retain their history under their original internal account and need manual verification to recover it. First access also grants $1 in promotional credits once per account.
+
 ## Deploying
 
 Production runs on [Render](https://render.com) with Postgres on [Neon](https://neon.com). [`render.yaml`](render.yaml) is a Blueprint for one Docker web service built from the [`Dockerfile`](Dockerfile), in Render's Ohio region next to Neon's `us-east-2`. Every push to `main` deploys. Before the new instance takes traffic, Render runs `health-agent predeploy` (`alembic upgrade head`, then `health-agent ingest`) as the pre-deploy step, so a migration lands before the code that needs it and never runs twice at once, and the RAG index matches the deployed `resources/`. Render health-checks `/ok`. On a deploy, the old instance gets up to 120 seconds to finish in-flight chats before it is stopped.
@@ -144,7 +152,7 @@ To reuse the copy script, restore into an empty database before the container fi
 | ---- | ------------ |
 | [`src/health_agent/graph.py`](src/health_agent/graph.py) | The LangGraph: nodes, prompts, routing |
 | [`src/health_agent/rag/`](src/health_agent/rag) | Ingest, hybrid retrieval, RRF, rerank, evals |
-| [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: streaming runs, threads, sharing, Clerk auth |
+| [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: streaming runs, threads, sharing, Privy auth |
 | [`resources/`](resources) | The curated archive the RAG indexes |
 | [`render.yaml`](render.yaml) | Render Blueprint for the production service |
 | [`alembic/`](alembic) | Database migrations |

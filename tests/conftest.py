@@ -1,8 +1,16 @@
+import os
 from pathlib import Path
+from uuid import uuid4
 
+import psycopg
 import pytest
+from alembic.config import Config
+from psycopg import sql
+from sqlalchemy.engine import make_url
 
+from alembic import command
 from health_agent.config import Settings
+from health_agent.db import get_engine, get_session_factory
 
 
 @pytest.fixture
@@ -50,3 +58,30 @@ def test_settings(tmp_path: Path, tmp_resources: Path) -> Settings:
         chunk_size=200,
         chunk_overlap=50,
     )
+
+
+@pytest.fixture
+def isolated_database(monkeypatch):
+    """One disposable database per test, including tests with concurrent commits."""
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a disposable Postgres instance with CREATEDB")
+    base = make_url(url).set(drivername="postgresql")
+    name = "health_test_" + uuid4().hex
+    database = sql.Identifier(name)
+    with psycopg.connect(base.render_as_string(hide_password=False), autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(database))
+        try:
+            dsn = base.set(database=name).render_as_string(hide_password=False)
+            monkeypatch.setenv("DATABASE_URL", dsn)
+            monkeypatch.setenv("DATABASE_URL_UNPOOLED", dsn)
+            yield Config("alembic.ini")
+        finally:
+            get_engine(Settings()).dispose()
+            admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(database))
+
+
+@pytest.fixture
+def db_session_factory(isolated_database):
+    command.upgrade(isolated_database, "head")
+    return get_session_factory(Settings())

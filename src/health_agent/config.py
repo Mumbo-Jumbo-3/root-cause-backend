@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     model_config = {}
 
+    privy_app_id: str = ""
+    privy_app_secret: str = ""
     voyage_api_key: str = ""
     anthropic_api_key: str = ""
     xai_api_key: str = ""

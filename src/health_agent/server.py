@@ -19,10 +19,9 @@ from langchain_core.messages import BaseMessage
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import desc, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sse_starlette.sse import EventSourceResponse
 
-from health_agent.auth import require_clerk_user, require_webhook_secret
+from health_agent.auth import Principal, require_privy
 from health_agent.config import get_settings
 from health_agent.content import (
     get_featured,
@@ -31,7 +30,7 @@ from health_agent.content import (
     list_nutrients,
 )
 from health_agent.db.core import get_session_factory
-from health_agent.db.models import SharedConversation, Thread, User
+from health_agent.db.models import SharedConversation, Thread
 from health_agent.graph import build_graph
 
 
@@ -112,22 +111,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan, title="health-agent")
 
 
-def _ensure_user_row(user_id: str) -> None:
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
-        stmt = (
-            pg_insert(User)
-            .values(clerk_user_id=user_id)
-            .on_conflict_do_nothing(index_elements=[User.clerk_user_id])
-        )
-        session.execute(stmt)
-        session.commit()
-
-
-def clerk_user(request: Request) -> str:
-    user_id = require_clerk_user(request)
-    _ensure_user_row(user_id)
-    return user_id
+def _user_id(principal: Principal = Depends(require_privy)) -> uuid.UUID:
+    return principal.user_id
 
 
 @app.get("/info")
@@ -141,7 +126,7 @@ async def healthcheck() -> dict[str, bool]:
 
 
 @app.post("/threads")
-async def create_thread(request: Request, user_id: str = Depends(clerk_user)) -> JSONResponse:
+async def create_thread(request: Request, user_id: uuid.UUID = Depends(_user_id)) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
@@ -161,7 +146,7 @@ async def create_thread(request: Request, user_id: str = Depends(clerk_user)) ->
     return JSONResponse(
         {
             "thread_id": thread_id,
-            "metadata": {"user_id": user_id, "title": title},
+            "metadata": {"user_id": str(user_id), "title": title},
             "created_at": None,
             "updated_at": None,
         }
@@ -169,7 +154,7 @@ async def create_thread(request: Request, user_id: str = Depends(clerk_user)) ->
 
 
 @app.post("/threads/search")
-async def search_threads(request: Request, user_id: str = Depends(clerk_user)) -> JSONResponse:
+async def search_threads(request: Request, user_id: uuid.UUID = Depends(_user_id)) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
@@ -196,7 +181,7 @@ async def search_threads(request: Request, user_id: str = Depends(clerk_user)) -
         payload = [
             {
                 "thread_id": row.thread_id,
-                "metadata": {"user_id": row.user_id, "title": row.title},
+                "metadata": {"user_id": str(row.user_id), "title": row.title},
                 "created_at": row.created_at.isoformat(),
                 "updated_at": row.updated_at.isoformat(),
             }
@@ -206,7 +191,7 @@ async def search_threads(request: Request, user_id: str = Depends(clerk_user)) -
     return JSONResponse(payload)
 
 
-async def _load_thread(thread_id: str, user_id: str) -> Thread:
+async def _load_thread(thread_id: str, user_id: uuid.UUID) -> Thread:
     session_factory = get_session_factory(get_settings())
     with session_factory() as session:
         row = session.get(Thread, thread_id)
@@ -216,19 +201,19 @@ async def _load_thread(thread_id: str, user_id: str) -> Thread:
 
 
 @app.get("/threads/{thread_id}")
-async def get_thread(thread_id: str, user_id: str = Depends(clerk_user)) -> JSONResponse:
+async def get_thread(thread_id: str, user_id: uuid.UUID = Depends(_user_id)) -> JSONResponse:
     row = await _load_thread(thread_id, user_id)
     return JSONResponse(
         {
             "thread_id": row.thread_id,
-            "metadata": {"user_id": row.user_id, "title": row.title},
+            "metadata": {"user_id": str(row.user_id), "title": row.title},
             "created_at": row.created_at.isoformat(),
             "updated_at": row.updated_at.isoformat(),
         }
     )
 
 
-def _owns_thread(thread_id: str, user_id: str) -> bool:
+def _owns_thread(thread_id: str, user_id: uuid.UUID) -> bool:
     session_factory = get_session_factory(get_settings())
     with session_factory() as session:
         row = session.get(Thread, thread_id)
@@ -239,7 +224,7 @@ def _owns_thread(thread_id: str, user_id: str) -> bool:
 async def get_thread_state(
     request: Request,
     thread_id: str,
-    user_id: str = Depends(clerk_user),
+    user_id: uuid.UUID = Depends(_user_id),
 ) -> JSONResponse:
     if not _owns_thread(thread_id, user_id):
         raise HTTPException(status_code=404, detail="not found")
@@ -262,7 +247,7 @@ async def get_thread_state(
     )
 
 
-def _bump_thread(thread_id: str, user_id: str, first_message: str | None) -> None:
+def _bump_thread(thread_id: str, user_id: uuid.UUID, first_message: str | None) -> None:
     session_factory = get_session_factory(get_settings())
     with session_factory() as session:
         row = session.get(Thread, thread_id)
@@ -383,7 +368,7 @@ async def _stream_events(
 
 
 @app.post("/runs/stream")
-async def runs_stream(request: Request, user_id: str = Depends(clerk_user)) -> EventSourceResponse:
+async def runs_stream(request: Request, user_id: uuid.UUID = Depends(_user_id)) -> EventSourceResponse:
     try:
         body = await request.json()
     except Exception:
@@ -400,7 +385,7 @@ async def runs_stream(request: Request, user_id: str = Depends(clerk_user)) -> E
     _bump_thread(thread_id, user_id, first_text)
 
     graph = request.app.state.graph
-    config = {"configurable": {"thread_id": thread_id}, "metadata": {"user_id": user_id}}
+    config = {"configurable": {"thread_id": thread_id}, "metadata": {"user_id": str(user_id)}}
 
     return EventSourceResponse(_stream_events(graph, input_payload, config))
 
@@ -409,7 +394,7 @@ async def runs_stream(request: Request, user_id: str = Depends(clerk_user)) -> E
 
 
 @app.post("/share")
-async def create_share(request: Request, user_id: str = Depends(clerk_user)) -> JSONResponse:
+async def create_share(request: Request, user_id: uuid.UUID = Depends(_user_id)) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
@@ -507,59 +492,3 @@ async def get_nutrient_endpoint(slug: str) -> JSONResponse:
     if item is None:
         raise HTTPException(status_code=404, detail="not found")
     return JSONResponse(item)
-
-
-def _primary_email(email_addresses: list) -> str | None:
-    if not isinstance(email_addresses, list) or not email_addresses:
-        return None
-    first = email_addresses[0]
-    if isinstance(first, dict):
-        return first.get("email_address")
-    return None
-
-
-@app.post("/internal/users/sync")
-async def sync_user(request: Request) -> JSONResponse:
-    require_webhook_secret(request)
-
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid json")
-
-    event_type = body.get("type", "")
-    data = body.get("data") or {}
-    clerk_user_id = data.get("id")
-    if not isinstance(clerk_user_id, str) or not clerk_user_id:
-        raise HTTPException(status_code=400, detail="user id required")
-
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
-        if event_type == "user.deleted":
-            session.query(User).filter(User.clerk_user_id == clerk_user_id).delete()
-            session.commit()
-            return JSONResponse({"status": "deleted"})
-
-        if event_type in ("user.created", "user.updated"):
-            email = _primary_email(data.get("email_addresses") or [])
-            first_name = data.get("first_name")
-            last_name = data.get("last_name")
-            stmt = pg_insert(User).values(
-                clerk_user_id=clerk_user_id,
-                email=email,
-                first_name=first_name,
-                last_name=last_name,
-            )
-            stmt = stmt.on_conflict_do_update(
-                index_elements=[User.clerk_user_id],
-                set_={
-                    "email": stmt.excluded.email,
-                    "first_name": stmt.excluded.first_name,
-                    "last_name": stmt.excluded.last_name,
-                },
-            )
-            session.execute(stmt)
-            session.commit()
-            return JSONResponse({"status": "upserted"})
-
-    return JSONResponse({"status": "ignored"})

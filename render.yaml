@@ -33,11 +33,9 @@ services:
         sync: false
       - key: DATABASE_URL_UNPOOLED
         sync: false
-      - key: CLERK_SECRET_KEY
+      - key: PRIVY_APP_SECRET
         sync: false
-      - key: CLERK_PUBLISHABLE_KEY
-        sync: false
-      - key: BACKEND_WEBHOOK_SECRET
+      - key: PRIVY_APP_ID
         sync: false
       - key: LANGSMITH_API_KEY
         sync: false
