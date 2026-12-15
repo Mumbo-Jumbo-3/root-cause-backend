@@ -124,6 +124,12 @@ Set `PRIVY_APP_ID` to the frontend's Privy app ID and keep `PRIVY_APP_SECRET` on
 
 Back up the database and drain old backend traffic before applying `20261215_01`. This migration replaces the owner key in place and requires a backup restore to roll back. Disable the retired Clerk webhook relay and remove its secrets. Check that legacy users have accurate email addresses before the cutover. On first authenticated access, a unique verified email can recover an unbound legacy account. Review rows with `ambiguous_legacy_email` manually. Conflicting identities receive HTTP 409. Legacy users without a matching address retain their history under their original internal account and need manual verification to recover it. First access also grants $1 in promotional credits once per account.
 
+### Credits and Stripe
+
+Every research run, whether from the web stream, `POST /v1/ask` or MCP, goes through [`runs.py`](src/health_agent/runs.py). Before any graph work it checks that the user owns the thread, that promo plus paid credit is at least `MINIMUM_BALANCE_MICRO_USD` (HTTP 402 otherwise) and that no other run of theirs is live (HTTP 409). A slot older than `RUN_LOCK_TTL_SECONDS` is treated as abandoned. A run is charged only when synthesis produced an answer. Errors and fallback answers cost nothing. [`billing.py`](src/health_agent/billing.py) prices the metered usage at `BILLING_MULTIPLIER` times upstream cost and settles in one transaction. Promo credit pays first. Paid credit may fall at most $0.05 below zero and Root Cause absorbs anything beyond that. Half of the paid credit that existed before the run goes to cited creators. Promo spend, debt and absorbed cost earn no share. The next top-up repays any debt.
+
+Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and `FRONTEND_URL` for return links. In Stripe, send `checkout.session.completed` and `checkout.session.async_payment_succeeded` to `POST /webhooks/stripe`. Credit is granted only for signed, paid USD sessions whose pack, amount and user match the session the backend created. Each event and each session is applied once.
+
 ## Deploying
 
 Production runs on [Render](https://render.com) with Postgres on [Neon](https://neon.com). [`render.yaml`](render.yaml) is a Blueprint for one Docker web service built from the [`Dockerfile`](Dockerfile), in Render's Ohio region next to Neon's `us-east-2`. Every push to `main` deploys. Before the new instance takes traffic, Render runs `health-agent predeploy` (`alembic upgrade head`, then `health-agent ingest`) as the pre-deploy step, so a migration lands before the code that needs it and never runs twice at once, and the RAG index matches the deployed `resources/`. Render health-checks `/ok`. On a deploy, the old instance gets up to 120 seconds to finish in-flight chats before it is stopped.
@@ -152,7 +158,9 @@ To reuse the copy script, restore into an empty database before the container fi
 | ---- | ------------ |
 | [`src/health_agent/graph.py`](src/health_agent/graph.py) | The LangGraph: nodes, prompts, routing |
 | [`src/health_agent/rag/`](src/health_agent/rag) | Ingest, hybrid retrieval, RRF, rerank, evals |
-| [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: streaming runs, threads, sharing, Privy auth |
+| [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: threads, sharing, Privy auth |
+| [`src/health_agent/runs.py`](src/health_agent/runs.py) | Shared research run: gate, stream, settle (`/runs/stream`, `/v1/ask`) |
+| [`src/health_agent/billing.py`](src/health_agent/billing.py) | Balances, settlement, ledger, Stripe checkout and webhook |
 | [`resources/`](resources) | The curated archive the RAG indexes |
 | [`render.yaml`](render.yaml) | Render Blueprint for the production service |
 | [`alembic/`](alembic) | Database migrations |
