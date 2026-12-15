@@ -217,3 +217,77 @@ def test_skill_is_public_download_with_agent_triggers_and_configured_origin(monk
     assert "https://server.example/v1/ask" in response.text
     assert "https://server.example/v1/balance" in response.text
     assert "Bearer $ROOT_CAUSE_API_KEY" in response.text
+
+
+def mcp_call(client, headers, name, **arguments):
+    rpc = {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+           "params": {"name": name, "arguments": arguments}}
+    response = client.post("/mcp", json=rpc, headers={
+        **headers, "Accept": "application/json, text/event-stream"})
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    return result.get("isError", False), result["content"][0]["text"]
+
+
+def test_agents_research_and_check_balance_through_mcp_and_rest(
+    client, privy, monkeypatch, db_session_factory,
+):
+    from sqlalchemy import text
+
+    from tests.test_billing import Graph
+
+    graph = Graph()
+    monkeypatch.setattr("health_agent.server.build_graph", lambda *a, **kw: graph)
+    owner = privy("member")
+    with client:
+        key = client.post("/v1/api-keys", json={"label": "agent"}, headers=owner).json()["key"]
+        tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                            headers={**bearer(key), "Accept": "application/json, text/event-stream"})
+        listed = {tool["name"]: tool for tool in tools.json()["result"]["tools"]}
+        assert set(listed) == {"ask_root_cause", "get_balance"}
+        assert "supplements" in listed["ask_root_cause"]["description"]
+        assert set(listed["ask_root_cause"]["inputSchema"]["properties"]) == {
+            "question", "conversation_id", "include_trace"}
+
+        failed, balance = mcp_call(client, bearer(key), "get_balance")
+        assert not failed and "Total $1.000000" in balance and "https://web.example/billing" in balance
+
+        failed, answer = mcp_call(client, bearer(key), "ask_root_cause", question="Zinc?")
+        assert not failed
+        assert answer.startswith("Zinc.\n\nSources:\n1. Zinc guide")
+        assert "cost $0.360000, creator share $0.000000, remaining balance $0.640000" in answer
+        assert "Research trace" not in answer
+        conversation = answer.split("conversation_id: ")[1].split("\n")[0]
+
+        rest = client.post("/v1/ask", headers=bearer(key), json={
+            "question": "Why?", "conversation_id": conversation, "include_trace": True})
+        assert rest.status_code == 200, rest.text
+        assert rest.json()["conversation_id"] == conversation
+        assert rest.json()["trace"] == [{"phase": "synthesize"}]
+        assert client.get("/v1/balance", headers=bearer(key)).json()["total_balance_usd"] == "0.280000"
+
+        # The same user's threads stay private to that user, whatever the credential.
+        stranger = client.post("/v1/api-keys", json={"label": "x"}, headers=privy("other")).json()["key"]
+        assert client.post("/v1/ask", headers=bearer(stranger), json={
+            "question": "Why?", "conversation_id": conversation}).status_code == 404
+
+        with db_session_factory.begin() as session:
+            session.execute(text("UPDATE credit_accounts SET promo_balance_micro_usd = 249999"))
+        failed, message = mcp_call(client, bearer(key), "ask_root_cause", question="More?")
+        assert failed
+        assert "Insufficient Root Cause credits" in message and "https://web.example/billing" in message
+    with db_session_factory() as session:
+        assert session.execute(text("SELECT count(*) FROM query_billing_records")).scalar() == 2
+
+
+def test_rest_enforces_oauth_scopes(client, privy):
+    owner = privy("member")
+    exchange = approve(client, owner, scope="balance")
+    token = bearer(client.post("/oauth/token", data=exchange).json()["access_token"])
+    assert client.get("/v1/balance", headers=token).status_code == 200
+    denied = client.post("/v1/ask", headers=token, json={"question": "Zinc?"})
+    assert denied.status_code == 403
+    assert 'scope="ask"' in denied.headers["www-authenticate"]
+    assert client.get("/v1/balance", headers=bearer("rc_live_unknown")).status_code == 401
+    # Management stays Privy-only.
+    assert client.get("/v1/billing/ledger", headers=token).status_code == 401

@@ -130,6 +130,14 @@ Every research run, whether from the web stream, `POST /v1/ask` or MCP, goes thr
 
 Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and `FRONTEND_URL` for return links. In Stripe, send `checkout.session.completed` and `checkout.session.async_payment_succeeded` to `POST /webhooks/stripe`. Credit is granted only for signed, paid USD sessions whose pack, amount and user match the session the backend created. Each event and each session is applied once.
 
+### Agents: MCP, REST and the skill
+
+External agents reach the same research run as the web chat. `POST /mcp` is a stateless [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) MCP server with two tools, `ask_root_cause` and `get_balance`. `POST /v1/ask` and `GET /v1/balance` are the REST equivalents. `GET /skill.md` serves a downloadable Agent Skill for hosts without MCP.
+
+Agents authenticate with a personal API key (`rc_live_...`, created at `/connect`, stored only as a SHA-256 hash) or an OAuth 2.1 access token. MCP hosts discover OAuth from the `WWW-Authenticate` challenge, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, register at `/oauth/register` and use authorization code with S256 PKCE. `/oauth/authorize` sends the user to the frontend consent page, which requires Privy. Access tokens last 15 minutes. Refresh tokens rotate, and reusing one revokes the grant. Scopes are `ask` and `balance`. Key and grant management, billing and payouts accept only Privy sessions.
+
+Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts.
+
 ## Deploying
 
 Production runs on [Render](https://render.com) with Postgres on [Neon](https://neon.com). [`render.yaml`](render.yaml) is a Blueprint for one Docker web service built from the [`Dockerfile`](Dockerfile), in Render's Ohio region next to Neon's `us-east-2`. Every push to `main` deploys. Before the new instance takes traffic, Render runs `health-agent predeploy` (`alembic upgrade head`, then `health-agent ingest`) as the pre-deploy step, so a migration lands before the code that needs it and never runs twice at once, and the RAG index matches the deployed `resources/`. Render health-checks `/ok`. On a deploy, the old instance gets up to 120 seconds to finish in-flight chats before it is stopped.
@@ -161,6 +169,7 @@ To reuse the copy script, restore into an empty database before the container fi
 | [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: threads, sharing, Privy auth |
 | [`src/health_agent/runs.py`](src/health_agent/runs.py) | Shared research run: gate, stream, settle (`/runs/stream`, `/v1/ask`) |
 | [`src/health_agent/billing.py`](src/health_agent/billing.py) | Balances, settlement, ledger, Stripe checkout and webhook |
+| [`src/health_agent/agent_auth.py`](src/health_agent/agent_auth.py), [`oauth.py`](src/health_agent/oauth.py), [`mcp_server.py`](src/health_agent/mcp_server.py) | API keys, OAuth 2.1, MCP tools and `/skill.md` |
 | [`resources/`](resources) | The curated archive the RAG indexes |
 | [`render.yaml`](render.yaml) | Render Blueprint for the production service |
 | [`alembic/`](alembic) | Database migrations |

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from health_agent import server
+from health_agent.config import Settings
 
 
 @pytest.mark.asyncio
@@ -35,7 +36,7 @@ async def test_lifespan_checks_connections_before_checkout(monkeypatch):
     monkeypatch.setattr(
         server,
         "get_settings",
-        lambda: SimpleNamespace(database_url="postgresql://localhost/test"),
+        lambda: Settings(database_url="postgresql://localhost/test"),
     )
     monkeypatch.setattr(server, "AsyncConnectionPool", FakePool)
     monkeypatch.setattr(server, "AsyncPostgresSaver", FakeCheckpointer)

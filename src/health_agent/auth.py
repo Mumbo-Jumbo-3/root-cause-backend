@@ -167,9 +167,26 @@ def _bind_user(session: Session, did: str, emails: set[str]) -> User:
     return user
 
 
+AGENT_TOKEN_PREFIXES = ("rc_live_", "rc_access_")
+
+
+def _require_scope(request: Request, scope: str) -> Principal:
+    """Accept a Privy session, a personal API key or an OAuth token carrying `scope`."""
+    authorization = request.headers.get("authorization", "")
+    _, _, token = authorization.partition(" ")
+    if not token.startswith(AGENT_TOKEN_PREFIXES):
+        return require_privy(request)
+    from health_agent.agent_auth import authenticate_agent, challenge
+
+    user_id, scopes = authenticate_agent(authorization)
+    if scope not in scopes:
+        raise challenge(scope)
+    return Principal(user_id)
+
+
 def require_ask(request: Request) -> Principal:
-    return require_privy(request)
+    return _require_scope(request, "ask")
 
 
 def require_balance(request: Request) -> Principal:
-    return require_privy(request)
+    return _require_scope(request, "balance")
