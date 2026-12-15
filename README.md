@@ -138,6 +138,14 @@ Agents authenticate with a personal API key (`rc_live_...`, created at `/connect
 
 Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts.
 
+### Creator earnings and payouts
+
+`GET /v1/creators` and `GET /v1/creators/{handle}` are public. They show handles, earnings, unclaimed balances and the count of paid answers that earned a share, and never questions, wallets or payouts. Creators manage earnings at `/v1/creator/*` with a Privy session whose current, verified X link matches the account. They can convert any amount to paid credit at once, or withdraw $10 or more as USDC on Solana. Each request needs a UUID `Idempotency-Key`, reused on retry.
+
+[`creators.py`](src/health_agent/creators.py) moves a withdrawal out of the claimable balance into a pending payout under the creator lock. [`solana.py`](src/health_agent/solana.py) then signs a USDC `TransferChecked` from the treasury, preceded by an idempotent create of the recipient's token account, which the treasury pays for. A memo names the payout. The signed bytes and signature are stored before broadcast. After that, only the chain decides the outcome. A finalized transaction confirms the payout. A transaction that failed on chain, or whose blockhash expired unseen, refunds it once. Anything uncertain is rebroadcast with the same bytes and never re-signed. A background task does this every `PAYOUT_RECONCILE_SECONDS`, and `health-agent reconcile-payouts` does it on demand.
+
+Set `SOLANA_TREASURY_SECRET` (a base58 keypair) and a dedicated `SOLANA_RPC_URL`. Without the secret, withdrawals return 503 and conversion still works. Fund the treasury with USDC and SOL. After every payout and every `TREASURY_CHECK_SECONDS`, the backend compares treasury USDC with claimable plus in-flight payouts and alerts, by log and `TREASURY_ALERT_WEBHOOK_URL`, when coverage falls under `TREASURY_RESERVE_BUFFER_BPS` (12000 is 120%) or SOL under `TREASURY_MIN_SOL_LAMPORTS`. No per-withdrawal or daily cap applies, so keep the treasury balance near expected demand.
+
 ## Deploying
 
 Production runs on [Render](https://render.com) with Postgres on [Neon](https://neon.com). [`render.yaml`](render.yaml) is a Blueprint for one Docker web service built from the [`Dockerfile`](Dockerfile), in Render's Ohio region next to Neon's `us-east-2`. Every push to `main` deploys. Before the new instance takes traffic, Render runs `health-agent predeploy` (`alembic upgrade head`, then `health-agent ingest`) as the pre-deploy step, so a migration lands before the code that needs it and never runs twice at once, and the RAG index matches the deployed `resources/`. Render health-checks `/ok`. On a deploy, the old instance gets up to 120 seconds to finish in-flight chats before it is stopped.
@@ -169,6 +177,7 @@ To reuse the copy script, restore into an empty database before the container fi
 | [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: threads, sharing, Privy auth |
 | [`src/health_agent/runs.py`](src/health_agent/runs.py) | Shared research run: gate, stream, settle (`/runs/stream`, `/v1/ask`) |
 | [`src/health_agent/billing.py`](src/health_agent/billing.py) | Balances, settlement, ledger, Stripe checkout and webhook |
+| [`src/health_agent/creators.py`](src/health_agent/creators.py), [`solana.py`](src/health_agent/solana.py) | Creator pages, conversion, USDC payouts, reconciliation, reserves |
 | [`src/health_agent/agent_auth.py`](src/health_agent/agent_auth.py), [`oauth.py`](src/health_agent/oauth.py), [`mcp_server.py`](src/health_agent/mcp_server.py) | API keys, OAuth 2.1, MCP tools and `/skill.md` |
 | [`resources/`](resources) | The curated archive the RAG indexes |
 | [`render.yaml`](render.yaml) | Render Blueprint for the production service |

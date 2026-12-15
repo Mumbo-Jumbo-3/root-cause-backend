@@ -245,6 +245,16 @@ def build_rag_oracle(
     )
 
 
+@app.command("reconcile-payouts")
+def reconcile_payouts_command(check_reserves: bool = True):
+    """Settle open USDC payouts from chain state, then check treasury reserves."""
+    from health_agent import creators
+
+    typer.echo(creators.reconcile_open())
+    if check_reserves:
+        typer.echo(creators.check_reserves())
+
+
 @app.command()
 def chat():
     """Start an interactive chat session with the health agent."""

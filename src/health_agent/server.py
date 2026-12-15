@@ -6,6 +6,7 @@ endpoints, backed by AsyncPostgresSaver for durable thread persistence.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import desc, select
 
-from health_agent import billing, runs
+from health_agent import billing, creators, runs, solana
 from health_agent.agent_auth import router as agent_router
 from health_agent.auth import Principal, require_privy
 from health_agent.config import get_settings
@@ -79,10 +80,34 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.pool = pool
         logger.info("LangGraph checkpointer ready (pool size=%s)", pool.max_size)
         app.state.mcp = create_mcp(settings)
-        async with app.state.mcp.session_manager.run():
-            yield
+        watcher = (
+            asyncio.create_task(_watch_payouts(settings)) if solana.configured(settings) else None
+        )
+        try:
+            async with app.state.mcp.session_manager.run():
+                yield
+        finally:
+            if watcher:
+                watcher.cancel()
     finally:
         await pool.close()
+
+
+async def _watch_payouts(settings) -> None:
+    """Settle uncertain USDC payouts and check treasury reserves in the background."""
+    since_check = settings.treasury_check_seconds
+    while True:
+        try:
+            outcomes = await asyncio.to_thread(creators.reconcile_open)
+            if outcomes:
+                logger.info("Payout reconciliation: %s", outcomes)
+            if since_check >= settings.treasury_check_seconds:
+                since_check = 0
+                await asyncio.to_thread(creators.check_reserves_safely)
+        except Exception:
+            logger.exception("Payout watcher iteration failed")
+        await asyncio.sleep(settings.payout_reconcile_seconds)
+        since_check += settings.payout_reconcile_seconds
 
 
 app = FastAPI(lifespan=lifespan, title="health-agent")
@@ -90,6 +115,7 @@ app.include_router(runs.router)
 app.include_router(billing.router)
 app.include_router(agent_router)
 app.include_router(oauth_router)
+app.include_router(creators.router)
 app.add_route("/mcp", AgentTransport())
 
 

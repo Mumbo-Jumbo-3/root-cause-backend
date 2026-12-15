@@ -19,6 +19,16 @@ class Settings(BaseSettings):
     run_lock_ttl_seconds: int = Field(default=900, gt=0)
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    # Creator payouts. The treasury secret is a base58 Solana keypair.
+    solana_rpc_url: str = "https://api.mainnet-beta.solana.com"
+    solana_treasury_secret: str = ""
+    solana_priority_micro_lamports: int = Field(default=0, ge=0)
+    usdc_mint: str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    treasury_reserve_buffer_bps: int = Field(default=12_000, ge=0)
+    treasury_min_sol_lamports: int = Field(default=500_000_000, ge=0)
+    treasury_alert_webhook_url: str = ""
+    payout_reconcile_seconds: int = Field(default=30, gt=0)
+    treasury_check_seconds: int = Field(default=900, gt=0)
     voyage_api_key: str = ""
     anthropic_api_key: str = ""
     xai_api_key: str = ""
