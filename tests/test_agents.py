@@ -1,0 +1,219 @@
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from health_agent.server import app
+from tests.test_identity import privy  # noqa: F401
+
+
+@pytest.fixture
+def client(db_session_factory, monkeypatch):
+    monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://research.example")
+    monkeypatch.setenv("FRONTEND_URL", "https://web.example")
+    return TestClient(app, base_url="https://research.example", follow_redirects=False)
+
+
+def bearer(key):
+    return {"Authorization": "Bearer " + key}
+
+
+def test_keys_shown_once_and_managed_only_by_privy_owner(client, privy):
+    owner, other = privy("owner"), privy("other")
+    keys = "/v1/api-keys"
+    response = client.post(keys, headers=owner, json={"label": "Laptop"})
+    assert response.status_code == 201
+    assert response.headers["cache-control"] == "no-store"
+    key = response.json()
+    assert key["key"].startswith(key["prefix"])
+    assert key["prefix"].startswith("rc_live_")
+    assert len(key["key"]) - len(key["prefix"]) > 30
+    assert client.get(keys, headers=bearer(key["key"])).status_code == 401
+    assert client.get(keys, headers=other).json()["items"] == []
+    listing = client.get(keys, headers=owner)
+    assert key["key"] not in listing.text
+    item, = listing.json()["items"]
+    assert item["label"] == "Laptop" and item["prefix"] == key["prefix"]
+    assert item["last_used_at"] is item["revoked_at"] is None
+    path = keys + "/" + key["id"]
+    assert client.delete(path, headers=other).status_code == 404
+    assert client.delete(path, headers=owner).status_code == 204
+    assert client.get(keys, headers=owner).json()["items"][0]["revoked_at"]
+
+
+def test_mcp_discovery_and_key_access(client, privy, monkeypatch):
+    monkeypatch.setattr("health_agent.server.build_graph", lambda *a, **kw: object())
+    with client:
+        challenge = client.post("/mcp")
+        assert challenge.status_code == 401
+        metadata_url = "https://research.example/.well-known/oauth-protected-resource"
+        assert f'resource_metadata="{metadata_url}"' in challenge.headers["www-authenticate"]
+        resource = client.get(metadata_url).json()
+        assert resource["resource"] == "https://research.example/mcp"
+        assert resource["authorization_servers"] == ["https://research.example"]
+        metadata = client.get("/.well-known/oauth-authorization-server").json()
+        assert metadata["code_challenge_methods_supported"] == ["S256"]
+        assert metadata["scopes_supported"] == ["ask", "balance"]
+        owner = privy("member")
+        key = client.post("/v1/api-keys", json={"label": "test"}, headers=owner).json()
+        headers = {**bearer(key["key"]), "Accept": "application/json, text/event-stream"}
+        rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert client.post("/mcp", headers={**headers, "Origin": "https://untrusted.example"},
+                           json=rpc).status_code == 403
+        assert client.post("/mcp", headers=owner, json=rpc).status_code == 401
+        response = client.post("/mcp", headers=headers, json=rpc)
+        assert response.status_code == 200
+        assert "result" in response.json()
+        assert client.get("/v1/api-keys", headers=owner).json()["items"][0]["last_used_at"]
+        client.delete("/v1/api-keys/" + key["id"], headers=owner)
+        assert client.post("/mcp", headers=headers, json=rpc).status_code == 401
+
+
+REDIRECT = "https://client.example/callback?tab=agent"
+RESOURCE = "https://research.example/mcp"
+VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+REGISTRATION = {
+    "client_name": "Desk Agent",
+    "redirect_uris": [REDIRECT],
+    "grant_types": ["authorization_code", "refresh_token"],
+    "token_endpoint_auth_method": "none",
+}
+
+
+def authorization(client, scope="ask balance", **registration):
+    registered = client.post("/oauth/register", json={**REGISTRATION, **registration})
+    assert registered.status_code == 201
+    return {
+        "client_id": registered.json()["client_id"],
+        "response_type": "code",
+        "redirect_uri": REDIRECT,
+        "resource": RESOURCE,
+        "state": "secret+state/xyz",
+        "scope": scope,
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+    }
+
+
+def consent_path(client, params):
+    response = client.get("/oauth/authorize", params=params)
+    assert response.is_redirect
+    prefix = "https://web.example/oauth/authorize?request_id="
+    assert response.headers["location"].startswith(prefix)
+    return "/v1/oauth/consent/" + response.headers["location"].removeprefix(prefix)
+
+
+def test_authorization_requires_safe_registration_exact_redirect_pkce_and_consent(client, privy):
+    for url in ("http://remote.example", "https://x/#fragment", "https://bad@client.example",
+                "https://client.example?code=fake", "javascript:alert(1)"):
+        response = client.post("/oauth/register", json={**REGISTRATION, "redirect_uris": [url]})
+        assert response.status_code == 400 and response.json()["error"] == "invalid_redirect_uri"
+    params = authorization(client)
+    for invalid in [
+        {"client_id": "other"}, {"state": ""}, {"scope": "ask payout"},
+        {"redirect_uri": REDIRECT + "2"}, {"resource": "https://another.example/mcp"},
+        {"code_challenge": "short"}, {"code_challenge_method": "plain"},
+    ]:
+        response = client.get("/oauth/authorize", params={**params, **invalid})
+        assert response.status_code == 400
+    path = consent_path(client, params)
+    assert client.get(path).status_code == 401
+    owner = privy("member")
+    assert client.get(path, headers=owner).json() == {
+        "client_name": "Desk Agent", "scopes": ["ask", "balance"], "redirect_uri": REDIRECT,
+    }
+    redirect = client.post(path, headers=owner, json={"approve": False}).json()["redirect_url"]
+    assert redirect.startswith(REDIRECT + "&")
+    assert "error=access_denied" in redirect and "state=secret%2Bstate%2Fxyz" in redirect
+    assert "code=" not in redirect
+    assert client.post(path, headers=owner, json={"approve": True}).status_code == 404
+
+
+def approve(client, owner, **kwargs):
+    params = authorization(client, **kwargs)
+    path = consent_path(client, params)
+    redirect = client.post(path, headers=owner, json={"approve": True}).json()["redirect_url"]
+    assert redirect.startswith(REDIRECT + "&")
+    query = parse_qs(urlsplit(redirect).query)
+    assert query["state"] == [params["state"]]
+    assert query["iss"] == ["https://research.example"]
+    assert client.post(path, headers=owner, json={"approve": True}).status_code == 404
+    return {
+        "grant_type": "authorization_code", "client_id": params["client_id"],
+        "code": query["code"][0], "code_verifier": VERIFIER,
+        "resource": RESOURCE, "redirect_uri": REDIRECT,
+    }
+
+
+def test_pkce_exchange_and_grant_revocation(client, privy, monkeypatch):
+    owner, outsider = privy("owner"), privy("other")
+    exchange = approve(client, owner, scope="balance")
+    for invalid in [
+        {"code_verifier": "x" * 43}, {"client_id": authorization(client)["client_id"]},
+        {"redirect_uri": REDIRECT + "2"}, {"resource": RESOURCE + "/other"},
+    ]:
+        assert client.post("/oauth/token", data={**exchange, **invalid}).status_code == 400
+    response = client.post("/oauth/token", data=exchange)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    pair = response.json()
+    assert pair["scope"] == "balance" and pair["expires_in"] <= 3600
+    assert client.post("/oauth/token", data=exchange).json()["error"] == "invalid_grant"
+    grants = "/v1/oauth/grants"
+    grant, = client.get(grants, headers=owner).json()["items"]
+    assert grant["client_name"] == "Desk Agent" and grant["scopes"] == ["balance"]
+    path = grants + "/" + grant["id"]
+    token = bearer(pair["access_token"])
+    assert client.get(grants, headers=token).status_code == 401
+    assert client.delete(path, headers=outsider).status_code == 404
+    monkeypatch.setattr("health_agent.server.build_graph", lambda *a, **kw: object())
+    with client:
+        rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        headers = {**token, "Accept": "application/json, text/event-stream"}
+        assert client.post("/mcp", headers=headers, json=rpc).status_code == 200
+        call = {**rpc, "method": "tools/call", "params": {"name": "ask_root_cause"}}
+        response = client.post("/mcp", headers=headers, json=call)
+        assert response.status_code == 403
+        assert 'scope="ask"' in response.headers["www-authenticate"]
+        assert client.delete(path, headers=owner).status_code == 204
+        assert client.post("/mcp", headers=headers, json=rpc).status_code == 401
+    assert client.get(grants, headers=owner).json()["items"] == []
+    refresh = {"grant_type": "refresh_token", "client_id": exchange["client_id"],
+               "resource": RESOURCE, "refresh_token": pair["refresh_token"]}
+    assert client.post("/oauth/token", data=refresh).json()["error"] == "invalid_grant"
+
+
+def test_refresh_rotates_and_reuse_revokes_entire_grant(client, privy):
+    owner = privy("member")
+    exchange = approve(client, owner, scope="ask")
+    first = client.post("/oauth/token", data=exchange).json()
+    refresh = {
+        "grant_type": "refresh_token", "client_id": exchange["client_id"],
+        "resource": RESOURCE, "refresh_token": first["refresh_token"],
+    }
+    for invalid in ({"scope": "ask balance"}, {"resource": "another"}, {"client_id": "other"}):
+        assert client.post("/oauth/token", data={**refresh, **invalid}).status_code == 400
+    response = client.post("/oauth/token", data=refresh)
+    assert response.status_code == 200
+    second = response.json()
+    assert second["access_token"] != first["access_token"]
+    assert second["refresh_token"] != first["refresh_token"]
+    assert second["scope"] == "ask"
+    assert client.post("/mcp", headers=bearer(first["access_token"])).status_code == 401
+    assert client.post("/oauth/token", data=refresh).json()["error"] == "invalid_grant"
+    assert client.post("/mcp", headers=bearer(second["access_token"])).status_code == 401
+    refresh["refresh_token"] = second["refresh_token"]
+    assert client.post("/oauth/token", data=refresh).json()["error"] == "invalid_grant"
+    assert client.get("/v1/oauth/grants", headers=owner).json() == {"items": []}
+
+
+def test_skill_is_public_download_with_agent_triggers_and_configured_origin(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://server.example/")
+    response = TestClient(app).get("/skill.md")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert 'filename="SKILL.md"' in response.headers["content-disposition"]
+    assert response.text.startswith("---\nname: root-cause\ndescription:")
+    assert "micronutrients" in response.text and "software" in response.text
+    assert "https://server.example/v1/ask" in response.text
+    assert "https://server.example/v1/balance" in response.text
+    assert "Bearer $ROOT_CAUSE_API_KEY" in response.text

@@ -21,6 +21,7 @@ from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import desc, select
 from sse_starlette.sse import EventSourceResponse
 
+from health_agent.agent_auth import router as agent_router
 from health_agent.auth import Principal, require_privy
 from health_agent.config import get_settings
 from health_agent.content import (
@@ -32,6 +33,8 @@ from health_agent.content import (
 from health_agent.db.core import get_session_factory
 from health_agent.db.models import SharedConversation, Thread
 from health_agent.graph import build_graph
+from health_agent.mcp_server import AgentTransport, create_mcp
+from health_agent.oauth import router as oauth_router
 
 
 logger = logging.getLogger(__name__)
@@ -103,12 +106,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.graph = build_graph(settings, checkpointer=checkpointer)
         app.state.pool = pool
         logger.info("LangGraph checkpointer ready (pool size=%s)", pool.max_size)
-        yield
+        app.state.mcp = create_mcp(settings)
+        async with app.state.mcp.session_manager.run():
+            yield
     finally:
         await pool.close()
 
 
 app = FastAPI(lifespan=lifespan, title="health-agent")
+app.include_router(agent_router)
+app.include_router(oauth_router)
+app.add_route("/mcp", AgentTransport())
 
 
 def _user_id(principal: Principal = Depends(require_privy)) -> uuid.UUID:

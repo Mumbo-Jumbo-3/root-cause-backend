@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     model_config = {}
 
+    public_backend_url: str = "https://root-cause-backend.onrender.com"
+    frontend_url: str = "https://rootcausehealth.xyz"
     privy_app_id: str = ""
     privy_app_secret: str = ""
     voyage_api_key: str = ""
