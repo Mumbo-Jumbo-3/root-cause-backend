@@ -1212,3 +1212,37 @@ def test_conversation_transcript_keeps_recent_turns_and_trims_long_answers():
     assert len(turns) == HISTORY_MESSAGES
     assert turns[0] == "User: question 5"
     assert turns[-1] == "Assistant: " + "x" * HISTORY_MESSAGE_CHARS + " …"
+
+
+def test_graph_reports_only_this_answers_cited_sources_and_coverage():
+    from health_agent.x_posts import Post
+
+    claude = MagicMock()
+    claude.invoke.side_effect = [
+        AIMessage(content=[{
+            "type": "text", "text": "yes", "citations": [{"document_index": 0}]
+        }]),
+        AIMessage(content="  "),
+    ]
+    graph = _build_graph(
+        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
+        judge=_make_json_model({"sufficient": True, "reason": "covered"}),
+        claude=claude,
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "t1"}}
+    post = Post("https://x.com/original/status/123", "original", "post", "451")
+    patches = _patched_rag()
+    with patches[0], patches[1], patch("health_agent.x_posts.fetch_posts", return_value=[post]):
+        first = graph.invoke({"messages": [HumanMessage(content="question")]}, config)
+        second = graph.invoke({"messages": [HumanMessage(content="another")]}, config)
+    assert first["synthesis_ok"] is True
+    assert first["answer_sources"] == [
+        {"title": "Trusted X accounts — @original", "url": post.url, "handle": "original"}
+    ]
+    assert first["creator_weights"] == [
+        {"x_user_id": "451", "handle": "original", "weight_chars": 3}
+    ]
+    assert second["messages"][-1].content == SYNTHESIS_FALLBACK_TEXT
+    assert second["synthesis_ok"] is False
+    assert second["answer_sources"] == second["creator_weights"] == []

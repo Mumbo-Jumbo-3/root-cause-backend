@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from health_agent.config import Settings
 from health_agent.db import AgentResourceChunk, get_session_factory
 from health_agent.db.models import EMBEDDING_DIMENSIONS
+from health_agent.metering import record_usage
 from health_agent.models import voyage_client
 
 
@@ -18,6 +19,7 @@ def _embed_query(query: str, settings: Settings) -> list[float]:
         input_type="query",
         output_dimension=EMBEDDING_DIMENSIONS,
     )
+    record_usage("voyage", settings.embedding_model, {"total_tokens": result.total_tokens})
     return result.embeddings[0]
 
 
@@ -388,18 +390,23 @@ def retrieve_documents(queries: list[str], settings: Settings) -> list[Document]
 
 
 def rerank_documents(
-    query: str, docs: list[Document], settings: Settings
+    query: str, docs: list[Document], settings: Settings, *, post_matching: bool = False
 ) -> list[Document]:
     if not docs:
         return docs
 
-    result = voyage_client(settings.voyage_api_key).rerank(
+    client = (
+        voyage_client(settings.voyage_api_key, post_matching=True)
+        if post_matching else voyage_client(settings.voyage_api_key)
+    )
+    result = client.rerank(
         query=query,
         documents=[doc.page_content for doc in docs],
         model=settings.reranker_model,
         top_k=settings.reranker_top_k,
     )
 
+    record_usage("voyage", settings.reranker_model, {"total_tokens": result.total_tokens})
     reranked: list[Document] = []
     for item in result.results:
         if item.relevance_score >= settings.reranker_score_threshold:

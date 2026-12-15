@@ -1,6 +1,7 @@
-from langchain_core.documents import Document
+import operator
 from typing import Annotated
 
+from langchain_core.documents import Document
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
@@ -33,3 +34,7 @@ class AgentState(TypedDict):
     gate_reason: str
     run_started_at: float
     trace: Annotated[list[dict], merge_trace]
+    synthesis_ok: bool
+    creator_weights: list[dict]
+    answer_sources: list[dict]
+    usage_records: Annotated[list[dict], operator.add]

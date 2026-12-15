@@ -1,0 +1,81 @@
+"""Versioned list rates, in 1/10,000 micro-USD per token (xAI USD ticks)."""
+
+from decimal import Decimal, ROUND_HALF_UP
+
+PRICING_VERSION = "2026-12-15"
+TICKS = 10_000
+
+# https://platform.claude.com/docs/en/about-claude/pricing
+# Input, cache read, 5-minute write, 1-hour write, output.
+ANTHROPIC = {
+    "claude-haiku-4-5-20251001": (10_000, 1_000, 12_500, 20_000, 50_000),
+    "claude-sonnet-4-6": (30_000, 3_000, 37_500, 60_000, 150_000),
+}
+
+
+# https://docs.voyageai.com/docs/pricing (paid rates after free allowance)
+VOYAGE = {"voyage-4-large": 1_200, "rerank-2.5": 500}
+
+
+# https://docs.grok.com/developers/pricing (input, cached input, output)
+XAI = {"grok-4.3": (12_500, 2_000, 25_000)}
+# https://docs.grok.com/developers/tools/x-search
+POST = 5_000 * TICKS
+PROFILE = 10_000 * TICKS
+
+
+def _ticks(record: dict) -> int:
+    provider, model, usage = record["provider"], record["model"], record["usage"]
+    if provider == "anthropic":
+        base, hit, short, long, output = ANTHROPIC[model]
+        # LangChain includes cache reads and writes in total input.
+        details = usage.get("input_token_details") or {}
+        reads = details.get("cache_read", 0)
+        writes = details.get("ephemeral_5m_input_tokens", 0)
+        hours = details.get("ephemeral_1h_input_tokens", 0)
+        if not (writes or hours):
+            writes = details.get("cache_creation", 0)
+        uncached = usage["input_tokens"] - reads - writes - hours
+        return (
+            uncached * base + reads * hit + writes * short + hours * long
+            + usage["output_tokens"] * output
+        )
+    if provider == "voyage":
+        return VOYAGE[model] * usage["total_tokens"]
+    if provider == "xai":
+        # https://docs.grok.com/developers/cost-tracking includes tool charges.
+        if usage.get("cost_in_usd_ticks") is not None:
+            return int(usage["cost_in_usd_ticks"])
+        base, hit, output = XAI[model]
+        inputs = usage.get("input_tokens", 0)
+        cached = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
+        # Responses API output_tokens already includes reasoning.
+        tokens = (inputs - cached) * base + cached * hit + usage.get("output_tokens", 0) * output
+        tools = usage.get("server_side_tool_usage_details") or {}
+        if "x_posts_fetched" in tools or "x_users_fetched" in tools:
+            tool_cost = tools.get("x_posts_fetched", 0) * POST + tools.get("x_users_fetched", 0) * PROFILE
+        else:
+            # Estimate one post per tool call or per executed search branch.
+            tool_cost = tools.get("x_search_calls", 1) * POST
+        return tokens * (2 if inputs >= 200_000 else 1) + tool_cost
+    raise ValueError(f"Unpriced provider: {provider}")
+
+
+def price_usage(records: list[dict], multiplier: Decimal = Decimal("3")) -> dict:
+    """Round once per run, then apply the configured markup."""
+    multiplier = Decimal(str(multiplier))
+    if not multiplier.is_finite() or multiplier < 0:
+        raise ValueError("Invalid pricing multiplier")
+    total = 0
+    for record in records:
+        ticks = _ticks(record)
+        if type(ticks) is not int or ticks < 0:
+            raise ValueError("Invalid usage cost")
+        total += ticks
+    cost = (total + TICKS // 2) // TICKS
+    charge = (cost * multiplier).to_integral_value(rounding=ROUND_HALF_UP)
+    return {
+        "pricing_version": PRICING_VERSION,
+        "upstream_cost_micro_usd": cost,
+        "user_charge_micro_usd": int(charge),
+    }
