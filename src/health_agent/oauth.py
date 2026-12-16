@@ -254,7 +254,7 @@ def exchange(form: dict[str, str]):
                 FROM oauth_grants g JOIN oauth_clients c USING (client_id)
                 WHERE code_hash = :code AND g.client_id = :client AND redirect_uri = :uri
                   AND resource = :resource AND revoked_at IS NULL
-                  AND created_at > now() - interval '2 minutes' FOR UPDATE OF g
+                  AND g.created_at > now() - interval '2 minutes' FOR UPDATE OF g
             """),
             dict(code=digest(form.get("code", "")), client=form.get("client_id"),
                  uri=form.get("redirect_uri"), resource=resource()),

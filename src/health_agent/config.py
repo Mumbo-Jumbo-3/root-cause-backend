@@ -7,7 +7,8 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    model_config = {}
+    # A blank env var (e.g. an unset Render secret) keeps the default rather than "".
+    model_config = {"env_ignore_empty": True}
 
     public_backend_url: str = "https://root-cause-backend.onrender.com"
     privy_app_id: str = ""

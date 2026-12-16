@@ -41,8 +41,9 @@ logger = logging.getLogger(__name__)
 SHARE_TITLE_LIMIT = 120
 SHARE_FIRST_MESSAGE_LIMIT = 500
 THREAD_TITLE_LIMIT = 120
-# Inside Render's 30s grace between SIGTERM and SIGKILL.
-STREAM_DRAIN_SECONDS = 25
+# SIGTERM ends every SSE stream, so in-flight web chats finish detached. Render waits
+# maxShutdownDelaySeconds (120 in render.yaml) before SIGKILL; leave room to cancel and close.
+STREAM_DRAIN_SECONDS = 100
 
 
 def _psycopg_dsn(database_url: str) -> str:
@@ -93,11 +94,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             async with app.state.mcp.session_manager.run():
                 yield
         finally:
-            if watcher:
-                watcher.cancel()
             # Runs whose client left are detached: let them settle before the pool closes.
             if runs._streams:
                 await asyncio.wait(runs._streams, timeout=STREAM_DRAIN_SECONDS)
+            # Cancel what is left, so each straggler releases its run lock before exit.
+            leftover = [*runs._streams, *([watcher] if watcher else [])]
+            for task in leftover:
+                task.cancel()
+            await asyncio.gather(*leftover, return_exceptions=True)
     finally:
         await pool.close()
 

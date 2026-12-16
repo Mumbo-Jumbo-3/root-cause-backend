@@ -314,3 +314,19 @@ def test_rest_enforces_oauth_scopes(client, privy):
     assert client.get("/v1/balance", headers=bearer("rc_live_unknown")).status_code == 401
     # Management stays Privy-only.
     assert client.get("/v1/billing/ledger", headers=token).status_code == 401
+
+
+def test_mcp_tools_hide_unexpected_error_text():
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    from fastapi import HTTPException
+
+    from health_agent.mcp_server import tool_errors
+
+    with pytest.raises(ToolError) as hidden:
+        with tool_errors("get_balance"):
+            raise RuntimeError('connection to server at "db.internal" failed')
+    assert "db.internal" not in str(hidden.value)
+    with pytest.raises(ToolError, match="not found"):
+        with tool_errors("get_balance"):
+            raise HTTPException(404, "not found")

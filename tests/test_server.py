@@ -58,6 +58,24 @@ async def test_lifespan_checks_connections_and_drains_detached_runs(monkeypatch)
     assert pool_options["check"] is FakePool.check_connection
     assert order == ["run settled", "pool closed"]
 
+    # A run still going at the drain deadline is cancelled, and its cleanup runs first.
+    order.clear()
+    monkeypatch.setattr(server, "STREAM_DRAIN_SECONDS", 0.01)
+
+    async def stuck_run():
+        try:
+            await asyncio.sleep(60)
+        finally:
+            order.append("lock released")
+
+    async with server.lifespan(app):
+        task = asyncio.create_task(stuck_run())
+        runs._streams.add(task)
+        task.add_done_callback(runs._streams.discard)
+
+    assert task.cancelled()
+    assert order == ["lock released", "pool closed"]
+
 
 @pytest.mark.asyncio
 async def test_lifespan_refuses_to_serve_an_unpriced_model(monkeypatch):

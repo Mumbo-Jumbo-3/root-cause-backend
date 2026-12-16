@@ -269,6 +269,36 @@ async def test_one_live_run_per_user_and_stale_slots_expire(client, customer, db
     assert (await client.post("/v1/ask", json={"question": "Copper?"})).status_code == 200
 
 
+async def test_funds_are_read_after_the_previous_run_settles(customer, db_session_factory):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from health_agent.runs import Run
+
+    with db_session_factory.begin() as session:
+        account = session.get(CreditAccount, customer)
+        account.promo_balance_micro_usd, account.paid_balance_micro_usd = 300_000, 0
+        session.execute(text("INSERT INTO active_runs (user_id, run_id) VALUES (:u, gen_random_uuid())"),
+                        {"u": customer})
+    # The previous run is settling its debit and releasing its slot, neither committed yet.
+    settling, releasing = db_session_factory(), db_session_factory()
+    settling.begin()
+    settling.get(CreditAccount, customer, with_for_update=True).promo_balance_micro_usd = 100_000
+    settling.flush()
+    releasing.begin()
+    releasing.execute(text("DELETE FROM active_runs WHERE user_id = :u"), {"u": customer})
+    next_run = asyncio.create_task(asyncio.to_thread(Run.prepare, customer, "Zinc?", None))
+    await asyncio.sleep(0.2)  # the next question now waits on the slot
+    settling.commit()
+    releasing.commit()
+    settling.close()
+    releasing.close()
+    with pytest.raises(HTTPException) as refused:
+        await next_run
+    assert refused.value.status_code == 402
+
+
 async def test_settlement_is_atomic(client, customer, db_session_factory, monkeypatch):
     from health_agent import billing
 

@@ -1,6 +1,8 @@
 """Stateless Streamable HTTP endpoint. Authorize each request before SDK dispatch."""
 
 import json
+import logging
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
@@ -20,6 +22,8 @@ ASK_DESCRIPTION = RESEARCH_DESCRIPTION + (
     "Keep source links and @handles when you relay the answer."
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _caller(ctx: Context) -> tuple[Request, str]:
     request = ctx.request_context.request
@@ -36,6 +40,18 @@ def _tool_error(exc: HTTPException) -> ToolError:
             f"{detail['billing_url']} and try again."
         )
     return ToolError(str(detail))
+
+
+@contextmanager
+def tool_errors(name: str):
+    """Give agents our HTTP refusals, never the text of an unexpected exception."""
+    try:
+        yield
+    except HTTPException as exc:
+        raise _tool_error(exc) from None
+    except Exception:
+        logger.exception("MCP tool %s failed", name)
+        raise ToolError("Root Cause had an internal error. Try again later.") from None
 
 
 def render_answer(result: dict) -> str:
@@ -78,17 +94,16 @@ def create_mcp(settings: Settings) -> FastMCP:
         include_trace: bool = False,
     ) -> str:
         request, user_id = _caller(ctx)
-        try:
+        with tool_errors("ask_root_cause"):
             result = await runs.ask(request.app.state.graph, user_id, question,
                                     conversation_id, include_trace)
-        except HTTPException as exc:
-            raise _tool_error(exc) from None
         return render_answer(result)
 
     @mcp.tool(description="Show the user's Root Cause credit balance and where to add credits.")
     async def get_balance(ctx: Context) -> str:
         _, user_id = _caller(ctx)
-        balance = await run_in_threadpool(billing.get_balance, user_id)
+        with tool_errors("get_balance"):
+            balance = await run_in_threadpool(billing.get_balance, user_id)
         return (
             f"Total ${balance['total_balance_usd']} (paid ${balance['paid_balance_usd']}, "
             f"promotional ${balance['promo_balance_usd']}). Add credits: {balance['billing_url']}"

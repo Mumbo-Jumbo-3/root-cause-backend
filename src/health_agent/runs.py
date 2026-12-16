@@ -119,20 +119,24 @@ class Run:
 
         A new thread is written in the same transaction, so a refused run leaves
         none behind. `create` lets the web client name a thread that does not exist yet.
+        The run slot is claimed before funds are read: a previous run releases its slot
+        only after settling, so holding the slot guarantees a settled balance, and a
+        duplicate request for the same new thread gets 409 instead of a key conflict.
         """
         if not question.strip():
             raise HTTPException(422, "Question required")
         run_id = uuid4()
         with get_session_factory(get_settings()).begin() as session:
             thread = session.get(Thread, thread_id) if thread_id else None
-            if thread is None and (thread_id is None or create):
+            usable = thread.user_id == user_id if thread else thread_id is None or create
+            if not usable:
+                raise HTTPException(404, "not found")
+            acquire_run(session, user_id, run_id)
+            check_funds(session, user_id)
+            if thread is None:
                 thread_id = thread_id or str(uuid4())
                 thread = Thread(thread_id=thread_id, user_id=user_id)
                 session.add(thread)
-            elif thread is None or thread.user_id != user_id:
-                raise HTTPException(404, "not found")
-            check_funds(session, user_id)
-            acquire_run(session, user_id, run_id)
             thread.updated_at = utc_now()
             if not thread.title:
                 thread.title = question.strip()[:120]

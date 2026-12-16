@@ -27,7 +27,8 @@ def upgrade() -> None:
             client_name text NOT NULL,
             redirect_uris text[] NOT NULL,
             scopes text[] NOT NULL,
-            allow_refresh boolean NOT NULL
+            allow_refresh boolean NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now()
         );
         CREATE TABLE oauth_requests (
             request_hash bytea PRIMARY KEY,
