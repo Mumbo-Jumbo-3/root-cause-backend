@@ -38,6 +38,12 @@ def unpriced_models(settings) -> list[str]:
     return sorted({model for table, model in configured if model not in table})
 
 
+def _count(fields: dict, key: str, default: int = 0) -> int:
+    """Raw xAI JSON may send null for a field: treat it as missing."""
+    value = fields.get(key)
+    return default if value is None else value
+
+
 def _ticks(record: dict) -> int:
     provider, model, usage = record["provider"], record["model"], record["usage"]
     if provider == "anthropic":
@@ -61,16 +67,17 @@ def _ticks(record: dict) -> int:
         if usage.get("cost_in_usd_ticks") is not None:
             return int(usage["cost_in_usd_ticks"])
         base, hit, output = XAI[model]
-        inputs = usage.get("input_tokens", 0)
-        cached = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
+        inputs = _count(usage, "input_tokens")
+        cached = _count(usage.get("input_tokens_details") or {}, "cached_tokens")
         # Responses API output_tokens already includes reasoning.
-        tokens = (inputs - cached) * base + cached * hit + usage.get("output_tokens", 0) * output
+        tokens = (inputs - cached) * base + cached * hit + _count(usage, "output_tokens") * output
         tools = usage.get("server_side_tool_usage_details") or {}
-        if "x_posts_fetched" in tools or "x_users_fetched" in tools:
-            tool_cost = tools.get("x_posts_fetched", 0) * POST + tools.get("x_users_fetched", 0) * PROFILE
+        posts, users = tools.get("x_posts_fetched"), tools.get("x_users_fetched")
+        if posts is not None or users is not None:
+            tool_cost = (posts or 0) * POST + (users or 0) * PROFILE
         else:
             # Estimate one post per tool call or per executed search branch.
-            tool_cost = tools.get("x_search_calls", 1) * POST
+            tool_cost = _count(tools, "x_search_calls", 1) * POST
         return tokens * (2 if inputs >= 200_000 else 1) + tool_cost
     raise ValueError(f"Unpriced provider: {provider}")
 

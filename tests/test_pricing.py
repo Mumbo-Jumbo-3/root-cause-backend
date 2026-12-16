@@ -61,6 +61,19 @@ def test_xai_without_ticks_uses_billable_items_then_calls_then_one_search_per_br
     assert cost({"x_search_calls": 0}, inputs=200_000) == 500_004
 
 
+def test_xai_null_usage_fields_count_as_missing():
+    def cost(tool_usage):
+        record = {"provider": "xai", "model": "grok-4.3", "usage": {
+            "cost_in_usd_ticks": None, "input_tokens": None,
+            "input_tokens_details": {"cached_tokens": None}, "output_tokens": None,
+            "server_side_tool_usage_details": tool_usage,
+        }}
+        return price_usage([record])["upstream_cost_micro_usd"]
+
+    assert cost({"x_posts_fetched": 2, "x_users_fetched": None}) == 10_000
+    assert cost({"x_posts_fetched": None, "x_users_fetched": None, "x_search_calls": None}) == 5_000
+
+
 def test_invalid_money_inputs_cannot_generate_negative_charges():
     import pytest
 
