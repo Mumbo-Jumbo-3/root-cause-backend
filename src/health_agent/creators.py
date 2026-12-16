@@ -106,12 +106,25 @@ def creator_profile(handle: str):
 
 def withdrawable(session: Session, x_user_id: str, claimable: int) -> int:
     """Claimable less earnings still inside the hold. A card can be disputed months after
-    payment, and USDC cannot be recalled, so newer earnings only convert to credit."""
-    held = session.execute(text("""
-        SELECT coalesce(sum(a.amount_micro_usd), 0) FROM query_creator_attributions a
+    payment, and USDC cannot be recalled, so newer earnings only convert to credit, and a
+    conversion spends them first.
+
+    Every earning inside the window is still held, and a conversion before the window could
+    only have spent earnings that have since matured, so a running total over the window,
+    floored at zero, is the held amount no conversion has spent."""
+    events = session.execute(text("""
+        SELECT r.created_at AS at, a.amount_micro_usd AS delta FROM query_creator_attributions a
           JOIN query_billing_records r ON r.id = a.billing_record_id
          WHERE a.x_user_id = :x AND r.created_at > now() - make_interval(days => :days)
-    """), {"x": x_user_id, "days": get_settings().creator_earnings_hold_days}).scalar()
+        UNION ALL
+        SELECT created_at, -amount_micro_usd FROM creator_payouts
+         WHERE x_user_id = :x AND kind = 'credit_conversion'
+           AND created_at > now() - make_interval(days => :days)
+        ORDER BY at, delta
+    """), {"x": x_user_id, "days": get_settings().creator_earnings_hold_days})
+    held = 0
+    for _, delta in events:
+        held = max(0, held + delta)  # converting more than is held spends matured earnings
     return max(0, claimable - held)
 
 

@@ -340,6 +340,31 @@ def test_recent_earnings_wait_out_the_hold_before_usdc(client, privy, db_session
     assert creator_state(db_session_factory) == (0, 25_000_000)
 
 
+def held_conversion(client, privy, db_session_factory):
+    """$10 matured and $5 held, then $5 converted to credit."""
+    seed(db_session_factory, claimable=15_000_000, paid_queries=1, share=5_000_000)
+    headers = privy("creator", [X])
+    assert client.post("/v1/creator/convert", json={"amount_micro_usd": 5_000_000},
+                       headers={**headers, "Idempotency-Key": str(uuid4())}).status_code == 200
+    return headers
+
+
+def test_conversion_spends_held_earnings_before_matured_ones(client, privy, db_session_factory, chain):
+    headers = held_conversion(client, privy, db_session_factory)
+    assert client.get("/v1/creator/me", headers=headers).json()["withdrawable_balance_usd"] == "10.000000"
+    assert withdraw(client, headers, amount=10_000_000).json()["status"] == "submitted"
+    assert creator_state(db_session_factory) == (0, 10_000_000)
+
+
+def test_conversion_before_an_earning_does_not_release_it(client, privy, db_session_factory, chain):
+    headers = held_conversion(client, privy, db_session_factory)
+    with db_session_factory.begin() as session:  # as if the conversion came before the earning
+        session.execute(text("UPDATE creator_payouts SET created_at = now() - interval '1 day'"))
+    assert client.get("/v1/creator/me", headers=headers).json()["withdrawable_balance_usd"] == "5.000000"
+    assert withdraw(client, headers, amount=10_000_000).status_code == 409
+    assert creator_state(db_session_factory) == (10_000_000, 0) and chain.sent == []
+
+
 def test_withdrawals_wait_for_a_treasury(client, privy, db_session_factory, monkeypatch):
     seed(db_session_factory, claimable=10_000_000)
     monkeypatch.delenv("SOLANA_TREASURY_SECRET", raising=False)
