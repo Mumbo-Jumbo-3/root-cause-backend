@@ -130,6 +130,14 @@ Every research run, whether from the web stream, `POST /v1/ask` or MCP, goes thr
 
 Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and `FRONTEND_URL` for return links. In Stripe, send `checkout.session.completed` and `checkout.session.async_payment_succeeded` to `POST /webhooks/stripe`. Credit is granted only for signed, paid USD sessions whose pack, amount and user match the session the backend created. Each event and each session is applied once.
 
+Locally, use a sandbox key (`rk_test_...`, Checkout Sessions write only) and let the [Stripe CLI](https://docs.stripe.com/stripe-cli) deliver webhooks. A sandbox endpoint in the dashboard would need a public URL. After `stripe login`, `stripe listen --print-secret` prints a signing secret that stays the same for this machine and account. Put it in `.env` as `STRIPE_WEBHOOK_SECRET` once. While developing, keep this running next to the server:
+
+```bash
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to localhost:2024/webhooks/stripe
+```
+
+Test with a real sandbox checkout from the app and card `4242 4242 4242 4242`. Events from `stripe trigger` lack the user and pack metadata the backend puts on its sessions, so they exercise signature checks only. Events that happen while the listener is off are not delivered later. Replay one with `stripe events resend <evt_id>` while it runs.
+
 ### Agents: MCP, REST and the skill
 
 External agents reach the same research run as the web chat. `POST /mcp` is a stateless [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) MCP server with two tools, `ask_root_cause` and `get_balance`. `POST /v1/ask` and `GET /v1/balance` are the REST equivalents. `GET /skill.md` serves a downloadable Agent Skill for hosts without MCP.
