@@ -1,14 +1,16 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
-from health_agent import server
+from health_agent import runs, server
 from health_agent.config import Settings
 
 
 @pytest.mark.asyncio
-async def test_lifespan_checks_connections_before_checkout(monkeypatch):
+async def test_lifespan_checks_connections_and_drains_detached_runs(monkeypatch):
     pool_options = {}
+    order = []
 
     class FakePool:
         max_size = 20
@@ -24,7 +26,7 @@ async def test_lifespan_checks_connections_before_checkout(monkeypatch):
             pass
 
         async def close(self):
-            pass
+            order.append("pool closed")
 
     class FakeCheckpointer:
         def __init__(self, _pool):
@@ -42,11 +44,19 @@ async def test_lifespan_checks_connections_before_checkout(monkeypatch):
     monkeypatch.setattr(server, "AsyncPostgresSaver", FakeCheckpointer)
     monkeypatch.setattr(server, "build_graph", lambda *_args, **_kwargs: object())
 
+    async def settling_run():
+        await asyncio.sleep(0.01)
+        order.append("run settled")
+
     app = SimpleNamespace(state=SimpleNamespace())
     async with server.lifespan(app):
-        pass
+        # A stream whose client left keeps running after its request is gone.
+        task = asyncio.create_task(settling_run())
+        runs._streams.add(task)
+        task.add_done_callback(runs._streams.discard)
 
     assert pool_options["check"] is FakePool.check_connection
+    assert order == ["run settled", "pool closed"]
 
 
 @pytest.mark.asyncio

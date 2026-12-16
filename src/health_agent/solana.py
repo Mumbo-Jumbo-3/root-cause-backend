@@ -28,6 +28,7 @@ SYSTEM_PROGRAM = Pubkey.from_string("11111111111111111111111111111111")
 COMPUTE_BUDGET_PROGRAM = Pubkey.from_string("ComputeBudget111111111111111111111111111111")
 MEMO_PROGRAM = Pubkey.from_string("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
 USDC_DECIMALS = 6
+INVALID_PARAMS = -32602  # what getTokenAccountBalance answers for a missing account
 
 
 class RpcError(Exception):
@@ -72,7 +73,9 @@ class SolanaRpc:
     def token_balance(self, account: Pubkey) -> int:
         try:
             result = self.call("getTokenAccountBalance", [str(account), {"commitment": "confirmed"}])
-        except RpcError:
+        except RpcError as exc:
+            if (exc.args[0] or {}).get("code") != INVALID_PARAMS:
+                raise  # an unhealthy node is not an empty treasury
             return 0  # no token account yet
         return int(result["value"]["amount"])
 

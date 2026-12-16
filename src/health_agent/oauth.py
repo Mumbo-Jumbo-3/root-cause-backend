@@ -145,7 +145,7 @@ def consent(request_id: str, owner: Owner, response: Response):
             dict(digest=digest(request_id), resource=resource()),
         ).mappings().first()
     if not info:
-        raise HTTPException(404, "Authorization request expired or used")
+        raise HTTPException(404, "This request has expired or was used. Reconnect from your agent.")
     response.headers.update(NO_CACHE)
     return info
 

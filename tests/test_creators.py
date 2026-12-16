@@ -404,3 +404,17 @@ def test_reserve_checks_alert_on_thin_usdc_or_sol(client, privy, db_session_fact
     report = creators.check_reserves()
     assert report["liability_micro_usd"] == 30_000_000
     assert chain.alerts[-2:] == ["USDC reserve below buffer", "SOL for fees and rent is low"]
+
+
+def test_treasury_balance_is_zero_only_when_its_token_account_is_missing(monkeypatch):
+    client = solana.SolanaRpc("https://rpc.example")
+    errors = iter([{"code": solana.INVALID_PARAMS, "message": "could not find account"},
+                   {"code": -32005, "message": "Node is behind"}])
+
+    def call(method, params):
+        raise solana.RpcError(next(errors))
+
+    monkeypatch.setattr(client, "call", call)
+    assert client.token_balance(Pubkey.default()) == 0
+    with pytest.raises(solana.RpcError):
+        client.token_balance(Pubkey.default())  # never reported as an empty treasury

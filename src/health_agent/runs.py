@@ -114,20 +114,23 @@ class Run:
     question: str
 
     @classmethod
-    def prepare(cls, user_id: UUID, question: str, thread_id: str | None):
-        """Validate, gate funds and claim the user's run slot before any graph work."""
+    def prepare(cls, user_id: UUID, question: str, thread_id: str | None, create: bool = False):
+        """Validate, gate funds and claim the user's run slot before any graph work.
+
+        A new thread is written in the same transaction, so a refused run leaves
+        none behind. `create` lets the web client name a thread that does not exist yet.
+        """
         if not question.strip():
             raise HTTPException(422, "Question required")
         run_id = uuid4()
         with get_session_factory(get_settings()).begin() as session:
-            if thread_id is None:
-                thread_id = str(uuid4())
+            thread = session.get(Thread, thread_id) if thread_id else None
+            if thread is None and (thread_id is None or create):
+                thread_id = thread_id or str(uuid4())
                 thread = Thread(thread_id=thread_id, user_id=user_id)
                 session.add(thread)
-            else:
-                thread = session.get(Thread, thread_id)
-                if not thread or thread.user_id != user_id:
-                    raise HTTPException(404, "not found")
+            elif thread is None or thread.user_id != user_id:
+                raise HTTPException(404, "not found")
             check_funds(session, user_id)
             acquire_run(session, user_id, run_id)
             thread.updated_at = utc_now()
@@ -149,9 +152,10 @@ class Run:
                         events.put_nowait(event)
             values = (await graph.aget_state(config)).values
             if not values.get("synthesis_ok"):
-                return values, unbilled(self.user_id)
+                return values, await asyncio.to_thread(unbilled, self.user_id)
             answer = values["messages"][-1]
-            return values, settle(self.user_id, self.id, self.thread_id, answer.id, values)
+            return values, await asyncio.to_thread(
+                settle, self.user_id, self.id, self.thread_id, answer.id, values)
         finally:
             await asyncio.shield(asyncio.to_thread(release_run, self.user_id, self.id))
 
@@ -159,7 +163,7 @@ class Run:
 async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | None = None,
               include_trace: bool = False) -> dict:
     """REST and MCP entry point. Returns the REST shape or raises HTTPException."""
-    run = Run.prepare(user_id, question, conversation_id)
+    run = await asyncio.to_thread(Run.prepare, user_id, question, conversation_id)
     try:
         values, charge = await run.execute(graph)
     except Exception:
@@ -206,14 +210,14 @@ class WebInput(BaseModel):
 class WebRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    thread_id: str
+    thread_id: UUID  # chosen by the client; created by its first run
     input: WebInput
 
 
 async def produce(graph, run: Run, events: asyncio.Queue):
     try:
         values, _ = await run.execute(graph, events)
-        messages = private_messages(values, run.user_id, run.thread_id)
+        messages = await asyncio.to_thread(private_messages, values, run.user_id, run.thread_id)
         events.put_nowait(("values", {"messages": messages}))
         events.put_nowait(("done", {}))
     except Exception:
@@ -238,7 +242,8 @@ async def stream(request: Request, body: WebRequest, principal: Principal = Depe
     message, = body.input.messages
     if message.type != "human":
         raise HTTPException(422, "Expected a human message")
-    run = Run.prepare(principal.user_id, message.content, body.thread_id)
+    run = await asyncio.to_thread(
+        Run.prepare, principal.user_id, message.content, str(body.thread_id), create=True)
     events = asyncio.Queue()
     task = asyncio.create_task(produce(request.app.state.graph, run, events))
     _streams.add(task)

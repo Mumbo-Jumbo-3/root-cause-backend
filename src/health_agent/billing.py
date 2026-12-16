@@ -1,5 +1,6 @@
 """Credit accounting. All amounts are integer micro-USD until the HTTP boundary."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -340,4 +341,4 @@ async def stripe_webhook(request: Request):
         raise HTTPException(503, "Payments are not configured")
     payload = await request.body()
     event = verify_stripe_signature(payload, request.headers.get("stripe-signature", ""), secret)
-    return {"received": True, "result": fulfill(event)}
+    return {"received": True, "result": await asyncio.to_thread(fulfill, event)}

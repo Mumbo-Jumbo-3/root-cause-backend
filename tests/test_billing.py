@@ -122,6 +122,9 @@ async def test_gate_before_any_research_or_stream_and_protect_other_threads(clie
         ("/v1/ask", {"question": "Zinc?"}),
         ("/runs/stream", {"thread_id": thread, "input": {
             "messages": [{"type": "human", "content": "Zinc?"}]}}),
+        # A refused first message leaves no empty thread behind.
+        ("/runs/stream", {"thread_id": str(uuid4()), "input": {
+            "messages": [{"type": "human", "content": "Zinc?"}]}}),
     ]:
         response = await client.post(path, json=payload)
         assert response.status_code == 402
@@ -131,6 +134,29 @@ async def test_gate_before_any_research_or_stream_and_protect_other_threads(clie
         }}
     assert app.state.graph.threads == {}
     assert len((await client.post("/threads/search")).json()) == 1
+
+
+async def test_stream_creates_the_thread_it_names_but_never_takes_anothers(
+    client, customer, db_session_factory, monkeypatch,
+):
+    thread = str(uuid4())
+    body = {"thread_id": thread, "input": {"messages": [{"type": "human", "content": "Zinc?"}]}}
+    assert (await client.post("/runs/stream", json=body)).status_code == 200
+    listed = (await client.post("/threads/search")).json()
+    assert [(t["thread_id"], t["metadata"]["title"]) for t in listed] == [(thread, "Zinc?")]
+
+    stranger = uuid4()
+    with db_session_factory.begin() as session:
+        session.add(User(id=stranger, privy_did=f"did:privy:{stranger}"))
+        session.flush()
+        session.add(CreditAccount(user_id=stranger, promo_balance_micro_usd=1_000_000,
+                                  paid_balance_micro_usd=0))
+    monkeypatch.setitem(app.dependency_overrides, require_privy, lambda: Principal(stranger))
+    assert (await client.post("/runs/stream", json=body)).status_code == 404
+    # REST and MCP never invent a conversation from an unknown id.
+    monkeypatch.setitem(app.dependency_overrides, require_ask, lambda: Principal(stranger))
+    response = await client.post("/v1/ask", json={"question": "Zinc?", "conversation_id": str(uuid4())})
+    assert response.status_code == 404
 
 
 async def test_stream_and_rest_resume_share_one_charge_per_answer_and_keep_usage_private(
