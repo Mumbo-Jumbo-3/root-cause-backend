@@ -63,6 +63,9 @@ def test_mcp_discovery_and_key_access(client, privy, monkeypatch):
         assert client.post("/mcp", headers=owner, json=rpc).status_code == 401
         response = client.post("/mcp", headers=headers, json=rpc)
         assert response.status_code == 200
+        for method in ("GET", "DELETE"):
+            refused = client.request(method, "/mcp", headers=headers)
+            assert refused.status_code == 405 and refused.headers["allow"] == "POST"
         assert "result" in response.json()
         assert client.get("/v1/api-keys", headers=owner).json()["items"][0]["last_used_at"]
         client.delete("/v1/api-keys/" + key["id"], headers=owner)

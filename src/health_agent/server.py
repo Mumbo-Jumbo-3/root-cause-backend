@@ -125,7 +125,9 @@ app.include_router(billing.router)
 app.include_router(agent_router)
 app.include_router(oauth_router)
 app.include_router(creators.router)
-app.add_route("/mcp", AgentTransport())
+# Stateless MCP has no server-initiated messages, so refuse the GET stream (405) rather
+# than hold an empty SSE connection open.
+app.add_route("/mcp", AgentTransport(), methods=["POST"])
 
 
 def _user_id(principal: Principal = Depends(require_privy)) -> uuid.UUID:

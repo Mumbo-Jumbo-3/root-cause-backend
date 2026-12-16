@@ -111,8 +111,6 @@ class AgentTransport:
         request = Request(scope, receive)
         _, scopes = request.state.agent
         manager = request.app.state.mcp.session_manager
-        if request.method != "POST":
-            return await manager.handle_request(scope, receive, send)
         try:
             rpc = await request.json()
         except (ValueError, RecursionError):
