@@ -33,7 +33,7 @@ def upgrade() -> None:
             request_hash bytea PRIMARY KEY,
             client_id text NOT NULL REFERENCES oauth_clients,
             redirect_uri text NOT NULL,
-            state text NOT NULL,
+            state text,
             challenge text NOT NULL,
             scopes text[] NOT NULL,
             resource text NOT NULL,

@@ -74,7 +74,8 @@ def create_mcp(settings: Settings) -> FastMCP:
 
     @mcp.tool(description=ASK_DESCRIPTION)
     async def ask_root_cause(
-        question: str, ctx: Context, conversation_id: str | None = None, include_trace: bool = False,
+        question: runs.QuestionText, ctx: Context, conversation_id: str | None = None,
+        include_trace: bool = False,
     ) -> str:
         request, user_id = _caller(ctx)
         try:

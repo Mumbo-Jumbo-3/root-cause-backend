@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -78,10 +78,14 @@ def _token_payloads(content: Any) -> list[dict[str, Any]]:
     return payloads
 
 
+# Shared by REST and MCP so agents see the same limit in each schema.
+QuestionText = Annotated[str, Field(min_length=1, max_length=8000)]
+
+
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    question: str = Field(min_length=1, max_length=8000)
+    question: QuestionText
     conversation_id: str | None = None
     include_trace: bool = False
 

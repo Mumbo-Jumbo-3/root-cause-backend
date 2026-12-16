@@ -54,6 +54,8 @@ def scopes_for(value, allowed=SCOPES) -> list[str] | None:
 
 @router.post("/oauth/register")
 def register(body: dict):
+    # Clients may send JSON null for optional metadata; treat it as absent.
+    body = {key: value for key, value in body.items() if value is not None}
     urls = body.get("redirect_uris")
     if (
         not isinstance(urls, list) or not 1 <= len(urls) <= 10
@@ -97,7 +99,8 @@ def authorize(request: Request):
         or q.get("response_type") != "code"
         or q.get("code_challenge_method") != "S256"
         or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", q.get("code_challenge", ""))
-        or not re.fullmatch(r"[!-~]{1,1024}", q.get("state", ""))
+        # PKCE carries CSRF protection, so state is optional (OAuth 2.1).
+        or ("state" in q and not re.fullmatch(r"[!-~]{1,1024}", q["state"]))
         or not re.fullmatch(r"[a-zA-Z0-9_-]{32}", q.get("client_id", ""))
     ):
         return error("invalid_request")
@@ -121,7 +124,7 @@ def authorize(request: Request):
                 VALUES (:digest, :client, :uri, :state, :challenge, :scopes, :resource)
             """),
             dict(digest=digest(request_id), client=client.client_id, uri=q["redirect_uri"],
-                 state=q["state"], challenge=q["code_challenge"], scopes=scopes,
+                 state=q.get("state"), challenge=q["code_challenge"], scopes=scopes,
                  resource=resource()),
         )
     frontend = get_settings().frontend_url.rstrip("/")
@@ -164,7 +167,9 @@ def decide(request_id: str, body: Decision, owner: Owner, response: Response):
         ).first()
         if not pending:
             raise HTTPException(404, "Authorization request expired or used")
-        params = dict(iss=issuer(), state=pending.state)
+        params = dict(iss=issuer())
+        if pending.state is not None:
+            params["state"] = pending.state
         if body.approve:
             params["code"] = token_urlsafe(32)
             db.execute(
@@ -220,7 +225,8 @@ def revoke(grant_id: UUID, owner: Owner):
 
 @router.post("/oauth/token")
 async def token(request: Request):
-    if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type != "application/x-www-form-urlencoded":
         return error("invalid_request")
     form = await request.form()
     if len(form.multi_items()) != len(form) or any(
@@ -231,7 +237,8 @@ async def token(request: Request):
 
 
 def exchange(form: dict[str, str]):
-    if form.get("resource") != resource():
+    # Each grant is already bound to our single resource, so the indicator may be omitted.
+    if "resource" in form and form["resource"] != resource():
         return error("invalid_target")
     if form.get("grant_type") == "refresh_token":
         return rotate(form)

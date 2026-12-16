@@ -1,4 +1,4 @@
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -129,6 +129,20 @@ def test_authorization_requires_safe_registration_exact_redirect_pkce_and_consen
     assert client.post(path, headers=owner, json={"approve": True}).status_code == 404
 
 
+def test_registration_ignores_nulls_and_authorization_allows_missing_state(client, privy):
+    nulls = dict.fromkeys(("client_name", "scope", "grant_types", "response_types",
+                           "token_endpoint_auth_method", "client_uri"))
+    registered = client.post("/oauth/register", json={"redirect_uris": [REDIRECT], **nulls})
+    assert registered.status_code == 201
+    assert registered.json()["client_name"] == "client.example"
+    params = authorization(client)
+    del params["state"]
+    path = consent_path(client, params)
+    redirect = client.post(path, headers=privy("member"), json={"approve": True}).json()["redirect_url"]
+    query = parse_qs(urlsplit(redirect).query)
+    assert "code" in query and "state" not in query
+
+
 def approve(client, owner, **kwargs):
     params = authorization(client, **kwargs)
     path = consent_path(client, params)
@@ -153,7 +167,9 @@ def test_pkce_exchange_and_grant_revocation(client, privy, monkeypatch):
         {"redirect_uri": REDIRECT + "2"}, {"resource": RESOURCE + "/other"},
     ]:
         assert client.post("/oauth/token", data={**exchange, **invalid}).status_code == 400
-    response = client.post("/oauth/token", data=exchange)
+    # Media types are case-insensitive and may carry whitespace before parameters.
+    response = client.post("/oauth/token", content=urlencode(exchange), headers={
+        "Content-Type": "Application/X-WWW-Form-Urlencoded ; charset=UTF-8"})
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     pair = response.json()
     assert pair["scope"] == "balance" and pair["expires_in"] <= 3600
@@ -192,7 +208,8 @@ def test_refresh_rotates_and_reuse_revokes_entire_grant(client, privy):
     }
     for invalid in ({"scope": "ask balance"}, {"resource": "another"}, {"client_id": "other"}):
         assert client.post("/oauth/token", data={**refresh, **invalid}).status_code == 400
-    response = client.post("/oauth/token", data=refresh)
+    # The grant already binds the resource, so refresh may omit it.
+    response = client.post("/oauth/token", data={k: v for k, v in refresh.items() if k != "resource"})
     assert response.status_code == 200
     second = response.json()
     assert second["access_token"] != first["access_token"]
@@ -248,6 +265,9 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         assert "supplements" in listed["ask_root_cause"]["description"]
         assert set(listed["ask_root_cause"]["inputSchema"]["properties"]) == {
             "question", "conversation_id", "include_trace"}
+        assert listed["ask_root_cause"]["inputSchema"]["properties"]["question"]["maxLength"] == 8000
+        failed, _ = mcp_call(client, bearer(key), "ask_root_cause", question="x" * 8001)
+        assert failed
 
         failed, balance = mcp_call(client, bearer(key), "get_balance")
         assert not failed and "Total $1.000000" in balance and "https://web.example/billing" in balance
