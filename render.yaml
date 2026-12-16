@@ -41,6 +41,8 @@ services:
         sync: false
       - key: PRIVY_APP_ID
         sync: false
+      - key: PRIVY_VERIFICATION_KEY
+        sync: false
       - key: LANGSMITH_API_KEY
         sync: false
       - key: STRIPE_SECRET_KEY

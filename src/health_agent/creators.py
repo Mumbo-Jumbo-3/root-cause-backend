@@ -8,18 +8,19 @@ which never holds a credit lock.
 import base64
 import json
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from health_agent import solana
-from health_agent.auth import Principal, require_privy
+from health_agent.auth import Principal, identity_accounts, live_accounts, require_privy, x_account
 from health_agent.billing import usd
 from health_agent.config import get_settings
 from health_agent.db import get_session_factory
@@ -103,14 +104,24 @@ def creator_profile(handle: str):
 # ---- Private creator dashboard ------------------------------------------------
 
 
-def require_creator(principal: Principal = Depends(require_privy)) -> Principal:
-    """The caller's current, verified X link. Re-read from Privy on every request."""
-    if not principal.x_user_id:
+def _with_x(principal: Principal, accounts: list[dict]) -> Principal:
+    if (x := x_account(accounts)) is None:
         raise HTTPException(403, "Link a verified X account to manage creator earnings")
-    return principal
+    return replace(principal, x_user_id=x[0], x_handle=x[1])
+
+
+def require_creator(request: Request, principal: Principal = Depends(require_privy)) -> Principal:
+    """The caller's verified X link, from their signed Privy identity token."""
+    return _with_x(principal, identity_accounts(request, principal.privy_did))
+
+
+def require_live_creator(principal: Principal = Depends(require_privy)) -> Principal:
+    """The caller's X link read from Privy now, so unlinking X ends claim authority at once."""
+    return _with_x(principal, live_accounts(principal.privy_did))
 
 
 Creator = Annotated[Principal, Depends(require_creator)]
+LiveCreator = Annotated[Principal, Depends(require_live_creator)]
 
 
 @router.get("/v1/creator/me")
@@ -211,7 +222,7 @@ def _lock_creator(session: Session, x_user_id: str):
 
 
 @router.post("/v1/creator/convert")
-def convert(body: Conversion, creator: Creator, key: Intent):
+def convert(body: Conversion, creator: LiveCreator, key: Intent):
     amount = body.amount_micro_usd
     with get_session_factory(get_settings()).begin() as session:
         account = session.get(CreditAccount, creator.user_id, with_for_update=True)
@@ -240,7 +251,7 @@ def convert(body: Conversion, creator: Creator, key: Intent):
 
 
 @router.post("/v1/creator/withdraw")
-async def withdraw(body: Withdrawal, creator: Creator, key: Intent):
+async def withdraw(body: Withdrawal, creator: LiveCreator, key: Intent):
     settings = get_settings()
     destination = solana.wallet_address(body.destination_address)
     if destination is None:

@@ -85,10 +85,16 @@ def test_dashboard_needs_a_fresh_verified_x_link(client, privy, db_session_facto
     seed(db_session_factory, claimable=5)
     assert client.get("/v1/creator/me", headers=privy("creator", [X])).json()["claimable_balance_usd"] == "0.000005"
     # Unlinking X in Privy ends claim authority on the next request.
+    stale = privy("creator", [X])
     unlinked = privy("creator")
     assert client.get("/v1/creator/me", headers=unlinked).status_code == 403
     key = {"Idempotency-Key": str(uuid4())}
     assert client.post("/v1/creator/convert", headers={**unlinked, **key},
+                       json={"amount_micro_usd": 1}).status_code == 403
+    # An identity token issued before the unlink still shows the dashboard until it
+    # expires, but moving money re-reads Privy and refuses it.
+    assert client.get("/v1/creator/me", headers=stale).status_code == 200
+    assert client.post("/v1/creator/convert", headers={**stale, **key},
                        json={"amount_micro_usd": 1}).status_code == 403
 
 

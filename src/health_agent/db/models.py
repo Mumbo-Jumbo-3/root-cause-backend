@@ -99,8 +99,6 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     legacy_clerk_user_id: Mapped[str | None] = mapped_column(Text, unique=True)
     privy_did: Mapped[str | None] = mapped_column(Text, unique=True)
-    x_user_id: Mapped[str | None] = mapped_column(Text, unique=True)
-    x_handle: Mapped[str | None] = mapped_column(Text, unique=True)
     email: Mapped[str | None] = mapped_column(Text, unique=True)
     ambiguous_legacy_email: Mapped[str | None] = mapped_column(Text)
     first_name: Mapped[str | None] = mapped_column(Text, nullable=True)

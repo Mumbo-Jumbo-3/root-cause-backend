@@ -7,6 +7,7 @@ import jwt
 import psycopg
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from alembic import command
@@ -40,45 +41,51 @@ def test_migration_preserves_thread_and_public_share_ownership(isolated_database
     assert "user_id" not in shared
 
 
+VERIFIED_AT = ("verified_at", "first_verified_at", "latest_verified_at")
+
+
+def identity_claim(accounts) -> str:
+    """Linked accounts in an identity token: the API's fields, with `lv` for latest verification."""
+    lightweight = []
+    for account in accounts:
+        stamp = account["latest_verified_at"] if "latest_verified_at" in account else account.get("verified_at")
+        lightweight.append({**{k: v for k, v in account.items() if k not in VERIFIED_AT}, "lv": stamp})
+    return json.dumps(lightweight)
+
+
 @pytest.fixture
 def privy(monkeypatch):
     app_id = uuid4().hex
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
     monkeypatch.setenv("PRIVY_APP_ID", app_id)
     monkeypatch.setenv("PRIVY_APP_SECRET", "test")
-    key = ec.generate_private_key(ec.SECP256R1())
-    public_key = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(key.public_key()))
-    profiles = {}
-
-    def issuer(self):
-        return {"keys": [{**public_key, "kid": "signing", "use": "sig", "alg": "ES256"}]}
+    # Env vars usually hold the dashboard's PEM on one line with escaped newlines.
+    monkeypatch.setenv("PRIVY_VERIFICATION_KEY", pem.replace("\n", "\\n"))
+    profiles, lookups = {}, []
 
     def lookup(url, **kwargs):
         did = url.split("/")[-1]
+        lookups.append(did)
         return httpx.Response(200, json=profiles[did], request=httpx.Request("GET", url))
 
-    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", issuer)
     monkeypatch.setattr(httpx, "get", lookup)
 
-    def authenticate(subject, accounts=(), **claims):
+    def sign(claims):
+        now = int(time.time())
+        claims = {"iss": "privy.io", "aud": app_id, "iat": now, "exp": now + 60, "sid": "session", **claims}
+        return jwt.encode(claims, key, algorithm="ES256")
+
+    def authenticate(subject, accounts=(), identity=True, **claims):
         did = "did:privy:" + subject
         profiles[did] = {"id": did, "linked_accounts": list(accounts)}
-        now = int(time.time())
-        token = jwt.encode(
-            {
-                "sub": did,
-                "iss": "privy.io",
-                "aud": app_id,
-                "iat": now,
-                "exp": now + 60,
-                "sid": "session",
-                **claims,
-            },
-            key,
-            algorithm="ES256",
-            headers={"kid": "signing"},
-        )
-        return {"Authorization": f"Bearer {token}"}
+        headers = {"Authorization": "Bearer " + sign({"sub": did, **claims})}
+        if identity:
+            headers["privy-id-token"] = sign({"sub": did, "linked_accounts": identity_claim(accounts)})
+        return headers
 
+    authenticate.sign = sign
+    authenticate.lookups = lookups
     return authenticate
 
 
@@ -133,29 +140,23 @@ def test_concurrent_first_login_grants_exactly_one_starter_credit(db_session_fac
             db.execute("UPDATE credit_ledger_entries SET promo_delta_micro_usd = 0")
 
 
-def test_only_fresh_verified_x_account_can_be_bound_once(db_session_factory, privy):
+def test_x_and_email_moving_between_accounts_never_locks_anyone_out(db_session_factory, privy):
     client = TestClient(app)
-    x = {
-        "type": "twitter_oauth",
-        "subject": "98960045670892",
-        "username": "current",
-        "latest_verified_at": 1700000000,
-    }
-    response = client.post("/threads", headers=privy("first", [x]))
-    user_id = UUID(response.json()["metadata"]["user_id"])
-    with db_session_factory() as session:
-        user = session.get(User, user_id)
-        assert (user.x_user_id, user.x_handle) == ("98960045670892", "current")
-    assert client.post("/threads", headers=privy("other", [x])).status_code == 409
-    renamed = privy("first", [{**x, "username": "renamed"}])
-    assert client.post("/threads/search", headers=renamed).status_code == 200
-    with db_session_factory() as session:
-        assert session.get(User, user_id).x_handle == "renamed"
+    x = {"type": "twitter_oauth", "subject": "98960045670892", "username": "current",
+         "latest_verified_at": 1700000000}
+    me = lambda headers: client.get("/v1/creator/me", headers=headers)  # noqa: E731
+    assert me(privy("first", [x])).json()["handle"] == "current"
+    assert me(privy("first", [{**x, "username": "renamed"}])).json()["handle"] == "renamed"
+    # Someone else takes the old handle, and the X account later moves to another Privy user.
+    assert me(privy("taker", [{**x, "subject": "1300", "username": "current"}])).status_code == 200
     unlinked = privy("first", [{**x, "latest_verified_at": None}])
     assert client.post("/threads/search", headers=unlinked).status_code == 200
-    with db_session_factory() as session:
-        assert session.get(User, user_id).x_user_id is None
-    assert client.post("/threads", headers=privy("other", [x])).status_code == 200
+    assert me(unlinked).status_code == 403
+    assert me(privy("other", [x])).json()["x_user_id"] == "98960045670892"
+    # An email stored by no legacy account never blocks a new Privy user either.
+    email = {"type": "email", "address": "shared@example.com", "verified_at": 1700000000}
+    assert client.post("/threads", headers=privy("a", [email])).status_code == 200
+    assert client.post("/threads", headers=privy("b", [email])).status_code == 200
 
 
 def test_ambiguous_or_already_bound_email_never_merges_accounts(isolated_database, privy):
@@ -181,9 +182,10 @@ def test_ambiguous_or_already_bound_email_never_merges_accounts(isolated_databas
     ambiguous = privy("unknown", [{**google, "email": "same@example.com"}])
     assert client.post("/threads/search", headers=ambiguous).status_code == 409
     assert client.get("/threads/personal", headers=privy("right", [google])).status_code == 200
-    assert client.get("/threads/personal", headers=privy("late", [google])).status_code == 409
+    # A second Privy user with the recovered address gets a fresh account, not 409.
+    assert client.get("/threads/personal", headers=privy("late", [google])).status_code == 404
     with psycopg.connect(dsn) as db:
-        assert db.execute("SELECT count(*) FROM credit_ledger_entries").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM credit_ledger_entries").fetchone() == (3,)
         with pytest.raises(psycopg.errors.UniqueViolation):
             db.execute("INSERT INTO users (email) VALUES ('only@example.com')")
 
@@ -207,44 +209,16 @@ def test_private_routes_require_valid_privy_access_tokens(db_session_factory, pr
         assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
 
 
-def test_reused_x_handle_cannot_claim_another_identity(db_session_factory, privy):
+def test_identity_token_is_needed_once_and_privy_is_never_called(db_session_factory, privy):
     client = TestClient(app)
-    account = {
-        "type": "twitter_oauth",
-        "subject": "1200",
-        "username": "writer",
-        "verified_at": 1700000000,
-    }
-    assert client.post("/threads", headers=privy("first", [account])).status_code == 200
-    reused = privy("second", [{**account, "subject": "1300"}])
-    assert client.post("/threads", headers=reused).status_code == 409
-    with psycopg.connect(get_settings().database_url) as db:
-        assert db.execute("SELECT x_user_id FROM users").fetchall() == [("1200",)]
-        assert db.execute("SELECT count(*) FROM credit_ledger_entries").fetchone() == (1,)
-
-
-def test_privy_key_fetch_names_its_client(monkeypatch):
-    # Privy's API answers 403 to urllib's default User-Agent, which PyJWKClient sends unless told otherwise.
-    from health_agent import auth
-
-    sent = {}
-
-    class Body:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def read(self):
-            return b'{"keys": []}'
-
-    def urlopen(request, timeout=None, context=None):
-        sent.update({k.lower(): v for k, v in request.header_items()})
-        return Body()
-
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
-    auth._jwks.cache_clear()
-    auth._jwks("app").fetch_data()
-    auth._jwks.cache_clear()
-    assert "urllib" not in sent.get("user-agent", "python-urllib").lower()
+    email = [{"type": "email", "address": "new@example.com", "verified_at": 1700000000}]
+    bare = privy("member", email, identity=False)
+    assert client.post("/threads", headers=bare).status_code == 401
+    other = privy("intruder", email)
+    assert client.post("/threads", headers={**bare, "privy-id-token": other["privy-id-token"]}).status_code == 401
+    as_access = {"Authorization": "Bearer " + privy("member", email)["privy-id-token"]}
+    assert client.post("/threads", headers=as_access).status_code == 401
+    assert client.post("/threads", headers=privy("member", email)).status_code == 200
+    # Once bound, the access token alone is enough.
+    assert client.post("/threads/search", headers=bare).status_code == 200
+    assert privy.lookups == []
