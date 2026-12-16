@@ -207,3 +207,10 @@ def test_same_text_by_different_status_ids_survives_fetch(monkeypatch):
     monkeypatch.setattr(httpx.Client, "send", send)
     result = fetch_posts(["https://x.com/i/status/1", "https://x.com/i/status/2"])
     assert [p.x_user_id for p in result] == ["1", "2"]
+
+
+def test_fetch_post_drops_author_ids_no_linked_x_account_can_claim():
+    for id_str in ("0", "0123", "１２３", "12a"):
+        response = httpx.Response(200, json={"text": "post", "user": {"screen_name": "a", "id_str": id_str}})
+        with httpx.Client(transport=httpx.MockTransport(lambda r: response)) as client:
+            assert fetch_post(client, "https://x.com/i/status/1").x_user_id is None

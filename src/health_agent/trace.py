@@ -17,6 +17,8 @@ TRACE_VERSION = 1
 TRACE_RESET = "__reset__"
 
 _STATUS_ID_RE = re.compile(r"/status(?:es)?/(\d+)")
+# X user ids are positive 64-bit integers with no leading zeros.
+X_USER_ID_RE = re.compile(r"[1-9][0-9]{0,19}")
 _HANDLE_RE = re.compile(
     r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status",
     re.IGNORECASE,

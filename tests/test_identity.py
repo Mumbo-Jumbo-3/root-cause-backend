@@ -222,3 +222,19 @@ def test_identity_token_is_needed_once_and_privy_is_never_called(db_session_fact
     # Once bound, the access token alone is enough.
     assert client.post("/threads/search", headers=bare).status_code == 200
     assert privy.lookups == []
+
+
+def test_a_non_ec_verification_key_is_a_server_error_not_a_sign_in_failure():
+    from types import SimpleNamespace
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi import HTTPException
+
+    from health_agent.auth import _verify
+
+    pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
+    pem = pem.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    settings = SimpleNamespace(privy_app_id="app", privy_verification_key=pem)
+    with pytest.raises(HTTPException) as error:
+        _verify("token", settings, (), "access token")
+    assert error.value.status_code == 503

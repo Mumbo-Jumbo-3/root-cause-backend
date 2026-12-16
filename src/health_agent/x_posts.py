@@ -20,7 +20,7 @@ from langchain_core.documents import Document
 
 from health_agent.config import Settings
 from health_agent.rag.retriever import rerank_documents
-from health_agent.trace import tweet_status_id
+from health_agent.trace import X_USER_ID_RE, tweet_status_id
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ def fetch_post(client: httpx.Client, url: str) -> Post | None:
     if _tweet_text(quoted):
         text = f"{text}\n\nQuoting @{_tweet_handle(quoted)}: {_tweet_text(quoted)}"
     user_id = (data.get("user") or {}).get("id_str")
-    if not isinstance(user_id, str) or not user_id.isascii() or not user_id.isdecimal():
+    if not isinstance(user_id, str) or not X_USER_ID_RE.fullmatch(user_id):
         user_id = None
     return Post(
         x_user_id=user_id,

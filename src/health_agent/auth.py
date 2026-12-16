@@ -15,6 +15,7 @@ from uuid import UUID
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from fastapi import HTTPException, Request
 from sqlalchemy import select, text
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 from health_agent.config import Settings, get_settings
 from health_agent.db import get_session_factory
 from health_agent.db.models import CreditAccount, CreditLedgerEntry, User
+from health_agent.trace import X_USER_ID_RE
 
 STARTER_GRANT_MICRO_USD = 1_000_000
 IDENTITY_TOKEN_HEADER = "privy-id-token"
@@ -41,7 +43,10 @@ class Principal:
 @lru_cache(maxsize=4)
 def _verification_key(pem: str):
     # Env vars often carry the dashboard's PEM with escaped newlines.
-    return load_pem_public_key(pem.replace("\\n", "\n").encode())
+    key = load_pem_public_key(pem.replace("\\n", "\n").encode())
+    if not isinstance(key, EllipticCurvePublicKey):
+        raise ValueError("Privy verification key must be an EC public key")
+    return key
 
 
 def _verify(token: str, settings: Settings, required: tuple[str, ...], what: str) -> dict:
@@ -131,7 +136,7 @@ def x_account(accounts: list[dict]) -> tuple[str, str] | None:
     if len(linked) > 1:
         raise HTTPException(409, "Multiple X accounts linked")
     x_id, handle = linked[0].get("subject"), linked[0].get("username")
-    if not isinstance(x_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", x_id):
+    if not isinstance(x_id, str) or not X_USER_ID_RE.fullmatch(x_id):
         raise HTTPException(403, "Invalid X account")
     if not isinstance(handle, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,15}", handle):
         raise HTTPException(403, "Invalid X username")

@@ -418,3 +418,11 @@ def test_treasury_balance_is_zero_only_when_its_token_account_is_missing(monkeyp
     assert client.token_balance(Pubkey.default()) == 0
     with pytest.raises(solana.RpcError):
         client.token_balance(Pubkey.default())  # never reported as an empty treasury
+
+
+def test_treasury_alert_logs_a_webhook_that_rejects_it(monkeypatch, caplog):
+    monkeypatch.setenv("TREASURY_ALERT_WEBHOOK_URL", "https://hooks.example/alert")
+    request = httpx.Request("POST", "https://hooks.example/alert")
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: httpx.Response(404, request=request))
+    solana.alert("USDC reserve below buffer")
+    assert "Treasury alert webhook failed" in caplog.text
