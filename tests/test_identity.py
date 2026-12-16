@@ -221,3 +221,30 @@ def test_reused_x_handle_cannot_claim_another_identity(db_session_factory, privy
     with psycopg.connect(get_settings().database_url) as db:
         assert db.execute("SELECT x_user_id FROM users").fetchall() == [("1200",)]
         assert db.execute("SELECT count(*) FROM credit_ledger_entries").fetchone() == (1,)
+
+
+def test_privy_key_fetch_names_its_client(monkeypatch):
+    # Privy's API answers 403 to urllib's default User-Agent, which PyJWKClient sends unless told otherwise.
+    from health_agent import auth
+
+    sent = {}
+
+    class Body:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"keys": []}'
+
+    def urlopen(request, timeout=None, context=None):
+        sent.update({k.lower(): v for k, v in request.header_items()})
+        return Body()
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    auth._jwks.cache_clear()
+    auth._jwks("app").fetch_data()
+    auth._jwks.cache_clear()
+    assert "urllib" not in sent.get("user-agent", "python-urllib").lower()

@@ -28,7 +28,12 @@ class Principal:
 
 @lru_cache(maxsize=4)
 def _jwks(app_id: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(f"https://api.privy.io/v1/apps/{app_id}/jwks.json", timeout=5)
+    # Privy's API rejects urllib's default User-Agent with 403, so name the client.
+    return jwt.PyJWKClient(
+        f"https://api.privy.io/v1/apps/{app_id}/jwks.json",
+        timeout=5,
+        headers={"User-Agent": "root-cause-backend"},
+    )
 
 
 def _authenticate(token: str, settings: Settings) -> str:
