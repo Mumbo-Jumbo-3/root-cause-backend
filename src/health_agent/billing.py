@@ -63,7 +63,9 @@ def settle(user_id: UUID, run_id: UUID, thread_id: str, message_id: str, values:
         promo = min(charge, account.promo_balance_micro_usd)
         paid = max(0, min(charge - promo, account.paid_balance_micro_usd + MAX_DEBT))
         funded = min(paid, max(account.paid_balance_micro_usd, 0))
-        shares = allocate_shares(values["creator_weights"], funded)
+        # A share that pays nothing writes nothing, so promo-only runs lock no creator rows.
+        shares = [row for row in allocate_shares(values["creator_weights"], funded)
+                  if row["amount_micro_usd"]]
 
         account.promo_balance_micro_usd -= promo
         account.paid_balance_micro_usd -= paid
@@ -213,10 +215,10 @@ def ledger(
 # ---- Stripe -------------------------------------------------------------------
 
 
-def stripe_request(path: str, form: dict, headers: dict) -> dict:
+def stripe_request(path: str, form: dict) -> dict:
     """Stripe API boundary. Tests replace this function."""
     response = httpx.post(
-        STRIPE_API + path, data=form, headers=headers,
+        STRIPE_API + path, data=form,
         auth=(get_settings().stripe_secret_key, ""), timeout=20,
     )
     response.raise_for_status()
@@ -230,7 +232,7 @@ class Checkout(BaseModel):
 
 
 @router.post("/v1/billing/checkout")
-def checkout(body: Checkout, request: Request, principal: Principal = Depends(require_privy)):
+def checkout(body: Checkout, principal: Principal = Depends(require_privy)):
     settings = get_settings()
     if not settings.stripe_secret_key:
         raise HTTPException(503, "Payments are not configured")
@@ -249,11 +251,8 @@ def checkout(body: Checkout, request: Request, principal: Principal = Depends(re
         "metadata[pack_usd]": str(body.pack_usd),
         "payment_intent_data[metadata][user_id]": user,
     }
-    headers = {}
-    if key := request.headers.get("idempotency-key"):
-        headers["Idempotency-Key"] = key
     try:
-        created = stripe_request("/v1/checkout/sessions", form, headers)
+        created = stripe_request("/v1/checkout/sessions", form)
     except httpx.HTTPError:
         logger.exception("Stripe checkout session failed")
         raise HTTPException(502, "Payment provider unavailable") from None

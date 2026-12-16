@@ -95,6 +95,20 @@ async def test_settle_partial_funding_and_cap_debt(client, db_session_factory, c
         )
 
 
+async def test_promo_only_run_pays_and_creates_no_creators(client, db_session_factory, customer):
+    with db_session_factory.begin() as session:
+        account = session.get(CreditAccount, customer)
+        account.promo_balance_micro_usd, account.paid_balance_micro_usd = 1_000_000, 0
+    response = await client.post("/v1/ask", json={"question": "Zinc?"})
+    assert response.status_code == 200, response.text
+    assert response.json()["usage"]["creator_share_usd"] == "0.000000"
+    with db_session_factory() as session:
+        assert session.execute(text(
+            "SELECT (SELECT count(*) FROM creator_accounts),"
+            " (SELECT count(*) FROM query_creator_attributions)")).one() == (0, 0)
+    assert (await client.get("/v1/creators/writer")).status_code == 404
+
+
 async def test_gate_before_any_research_or_stream_and_protect_other_threads(client, customer, db_session_factory):
     with db_session_factory.begin() as session:
         session.get(CreditAccount, customer).paid_balance_micro_usd = 149_999
@@ -267,13 +281,12 @@ async def test_checkout_creates_a_priced_session(client, customer, monkeypatch):
 
     calls = []
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
-    monkeypatch.setattr(billing, "stripe_request", lambda path, form, headers: (
-        calls.append((path, form, headers)) or {"url": "https://checkout.stripe.test/c/1"}))
-    response = await client.post("/v1/billing/checkout", json={"pack_usd": 25},
-                                 headers={"Idempotency-Key": "k1"})
+    monkeypatch.setattr(billing, "stripe_request", lambda path, form: (
+        calls.append((path, form)) or {"url": "https://checkout.stripe.test/c/1"}))
+    response = await client.post("/v1/billing/checkout", json={"pack_usd": 25})
     assert response.json() == {"url": "https://checkout.stripe.test/c/1"}
-    path, form, headers = calls[0]
-    assert path == "/v1/checkout/sessions" and headers == {"Idempotency-Key": "k1"}
+    path, form = calls[0]
+    assert path == "/v1/checkout/sessions"
     assert form["line_items[0][price_data][unit_amount]"] == "2500"
     assert form["client_reference_id"] == form["metadata[user_id]"] == str(customer)
     assert form["success_url"] == "https://app.example/billing?checkout=success"
