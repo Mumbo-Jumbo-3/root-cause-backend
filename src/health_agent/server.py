@@ -33,6 +33,7 @@ from health_agent.db.models import SharedConversation, Thread
 from health_agent.graph import build_graph
 from health_agent.mcp_server import AgentTransport, create_mcp
 from health_agent.oauth import router as oauth_router
+from health_agent.pricing import unpriced_models
 
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,9 @@ def _truncate(text: str, limit: int) -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    # Answers are settled after they are delivered, so an unpriced model would make them free.
+    if missing := unpriced_models(settings):
+        raise RuntimeError(f"No list price in pricing.py for configured models: {', '.join(missing)}")
     dsn = _psycopg_dsn(settings.database_url)
     if not dsn:
         raise RuntimeError("DATABASE_URL must be set")

@@ -25,7 +25,8 @@ def client(db_session_factory, monkeypatch):
     return TestClient(app)
 
 
-def seed(db_session_factory, x_user_id="1200", handle="Writer", claimable=0, earned=None, paid_queries=0):
+def seed(db_session_factory, x_user_id="1200", handle="Writer", claimable=0, earned=None, paid_queries=0,
+         share=1):
     with db_session_factory.begin() as session:
         session.execute(text("""
             INSERT INTO creator_accounts (x_user_id, latest_handle, claimable_balance_micro_usd,
@@ -50,7 +51,7 @@ def seed(db_session_factory, x_user_id="1200", handle="Writer", claimable=0, ear
                 VALUES (:id, :u, :t, :m, 'v1', '3', '[]', 1, 2, 0, 2, 2, 0, 1, 0)
             """), {"id": record, "u": user, "t": str(user), "m": str(record)})
             # The last attribution is a promo-only citation that earned nothing.
-            amount = 0 if n == paid_queries else 1
+            amount = 0 if n == paid_queries else share
             session.execute(text("""
                 INSERT INTO query_creator_attributions VALUES (:id, :x, '5', 10000, :amount)
             """), {"id": record, "x": x_user_id, "amount": amount})
@@ -80,8 +81,9 @@ def test_dashboard_needs_a_fresh_verified_x_link(client, privy, db_session_facto
     assert client.get("/v1/creator/me", headers=privy("reader")).status_code == 403
     me = client.get("/v1/creator/me", headers=privy("creator", [X])).json()
     assert me == {"handle": "Writer", "lifetime_earned_usd": "0.000000", "claimable_balance_usd": "0.000000",
-                  "citation_count": 0, "x_user_id": "1200", "lifetime_withdrawn_usd": "0.000000",
-                  "lifetime_converted_usd": "0.000000"}
+                  "withdrawable_balance_usd": "0.000000", "citation_count": 0, "x_user_id": "1200",
+                  "lifetime_withdrawn_usd": "0.000000", "lifetime_converted_usd": "0.000000",
+                  "earnings_hold_days": 60}
     seed(db_session_factory, claimable=5)
     assert client.get("/v1/creator/me", headers=privy("creator", [X])).json()["claimable_balance_usd"] == "0.000005"
     # Unlinking X in Privy ends claim authority on the next request.
@@ -278,6 +280,21 @@ def test_chain_failure_and_unprepared_transfers_refund_deterministically(client,
     assert creator_state(db_session_factory) == (20_000_000, 0)
     chain.blockhash_error = None
     assert withdraw(client, headers).json()["status"] == "submitted"
+
+
+def test_recent_earnings_wait_out_the_hold_before_usdc(client, privy, db_session_factory, chain, monkeypatch):
+    seed(db_session_factory, claimable=25_000_000, paid_queries=1, share=20_000_000)
+    headers = privy("creator", [X])
+    me = client.get("/v1/creator/me", headers=headers).json()
+    assert (me["claimable_balance_usd"], me["withdrawable_balance_usd"]) == ("25.000000", "5.000000")
+    refused = withdraw(client, headers)
+    assert refused.status_code == 409 and "60 days" in refused.json()["detail"]
+    assert creator_state(db_session_factory) == (25_000_000, 0) and chain.sent == []
+
+    monkeypatch.setenv("CREATOR_EARNINGS_HOLD_DAYS", "0")  # as if the hold has passed
+    assert client.get("/v1/creator/me", headers=headers).json()["withdrawable_balance_usd"] == "25.000000"
+    assert withdraw(client, headers, amount=25_000_000).json()["status"] == "submitted"
+    assert creator_state(db_session_factory) == (0, 25_000_000)
 
 
 def test_withdrawals_wait_for_a_treasury(client, privy, db_session_factory, monkeypatch):

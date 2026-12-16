@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     treasury_reserve_buffer_bps: int = Field(default=12_000, ge=0)
     treasury_min_sol_lamports: int = Field(default=500_000_000, ge=0)
     treasury_alert_webhook_url: str = ""
+    # Earnings wait this long before USDC withdrawal, so card disputes can surface first.
+    creator_earnings_hold_days: int = Field(default=60, ge=0)
     payout_reconcile_seconds: int = Field(default=30, gt=0)
     treasury_check_seconds: int = Field(default=900, gt=0)
     voyage_api_key: str = ""

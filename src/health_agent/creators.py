@@ -104,6 +104,17 @@ def creator_profile(handle: str):
 # ---- Private creator dashboard ------------------------------------------------
 
 
+def withdrawable(session: Session, x_user_id: str, claimable: int) -> int:
+    """Claimable less earnings still inside the hold. A card can be disputed months after
+    payment, and USDC cannot be recalled, so newer earnings only convert to credit."""
+    held = session.execute(text("""
+        SELECT coalesce(sum(a.amount_micro_usd), 0) FROM query_creator_attributions a
+          JOIN query_billing_records r ON r.id = a.billing_record_id
+         WHERE a.x_user_id = :x AND r.created_at > now() - make_interval(days => :days)
+    """), {"x": x_user_id, "days": get_settings().creator_earnings_hold_days}).scalar()
+    return max(0, claimable - held)
+
+
 def _with_x(principal: Principal, accounts: list[dict]) -> Principal:
     if (x := x_account(accounts)) is None:
         raise HTTPException(403, "Link a verified X account to manage creator earnings")
@@ -126,17 +137,19 @@ LiveCreator = Annotated[Principal, Depends(require_live_creator)]
 
 @router.get("/v1/creator/me")
 def me(creator: Creator):
+    hold = {"earnings_hold_days": get_settings().creator_earnings_hold_days}
     with get_session_factory(get_settings())() as session:
         row = session.execute(text(PROFILE + " WHERE c.x_user_id = :x"), {"x": creator.x_user_id}).first()
+        available = row and withdrawable(session, creator.x_user_id, row.claimable_balance_micro_usd)
     if row is None:
         return {"handle": creator.x_handle, "lifetime_earned_usd": usd(0),
-                "claimable_balance_usd": usd(0), "citation_count": 0,
+                "claimable_balance_usd": usd(0), "withdrawable_balance_usd": usd(0), "citation_count": 0,
                 "x_user_id": creator.x_user_id, "lifetime_withdrawn_usd": usd(0),
-                "lifetime_converted_usd": usd(0)}
+                "lifetime_converted_usd": usd(0), **hold}
     return {**profile(row), "handle": creator.x_handle or row.latest_handle,
-            "x_user_id": creator.x_user_id,
+            "x_user_id": creator.x_user_id, "withdrawable_balance_usd": usd(available),
             "lifetime_withdrawn_usd": usd(row.lifetime_withdrawn_micro_usd),
-            "lifetime_converted_usd": usd(row.lifetime_converted_micro_usd)}
+            "lifetime_converted_usd": usd(row.lifetime_converted_micro_usd), **hold}
 
 
 def payout_view(row) -> dict:
@@ -275,6 +288,9 @@ def reserve(creator: Principal, key: UUID, amount: int, destination: str):
             return existing
         if account_row is None or account_row.claimable_balance_micro_usd < amount:
             raise HTTPException(409, "Insufficient claimable balance")
+        if withdrawable(session, creator.x_user_id, account_row.claimable_balance_micro_usd) < amount:
+            days = get_settings().creator_earnings_hold_days
+            raise HTTPException(409, f"Earnings can be withdrawn {days} days after they are earned")
         session.execute(text("""
             UPDATE creator_accounts
                SET claimable_balance_micro_usd = claimable_balance_micro_usd - :amount,

@@ -1,6 +1,7 @@
 from decimal import Decimal
 
-from health_agent.pricing import price_usage
+from health_agent.config import Settings
+from health_agent.pricing import price_usage, unpriced_models
 
 
 def test_price_claude_subtracts_cache_reads_and_both_write_ttls_from_normalized_input():
@@ -68,3 +69,9 @@ def test_invalid_money_inputs_cannot_generate_negative_charges():
         price_usage([record], Decimal("-1"))
     with pytest.raises(ValueError):
         price_usage([record, {**record, "usage": {"cost_in_usd_ticks": -1}}])
+
+
+def test_every_default_model_is_priced_and_an_unpriced_one_is_named():
+    assert unpriced_models(Settings()) == []
+    settings = Settings(anthropic_synthesis_model="claude-opus-9", embedding_model="voyage-9")
+    assert unpriced_models(settings) == ["claude-opus-9", "voyage-9"]

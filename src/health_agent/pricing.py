@@ -24,6 +24,20 @@ POST = 5_000 * TICKS
 PROFILE = 10_000 * TICKS
 
 
+def unpriced_models(settings) -> list[str]:
+    """Configured models settlement could not price. Startup refuses to serve with any."""
+    configured = [
+        (ANTHROPIC, settings.anthropic_synthesis_model),
+        (ANTHROPIC, settings.anthropic_judge_model),
+        (ANTHROPIC, settings.anthropic_classifier_model),
+        (VOYAGE, settings.embedding_model),
+        (VOYAGE, settings.reranker_model),
+        (XAI, settings.trusted_xai_model),
+        (XAI, settings.unrestricted_xai_model),
+    ]
+    return sorted({model for table, model in configured if model not in table})
+
+
 def _ticks(record: dict) -> int:
     provider, model, usage = record["provider"], record["model"], record["usage"]
     if provider == "anthropic":

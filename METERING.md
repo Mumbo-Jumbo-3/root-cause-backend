@@ -1,6 +1,6 @@
 # Research metering and creator attribution
 
-[pricing.py](src/health_agent/pricing.py) contains rate table `2026-12-15`. Add rates for new models before changing model settings. Bump the version when a rate or billing rule changes, and keep the previous table available in Git for audits.
+[pricing.py](src/health_agent/pricing.py) contains rate table `2026-12-15`. Add rates for new models before changing model settings. The server refuses to start while a configured model has no rate, because answers settle only after they are delivered and an unpriced one would be free. Bump the version when a rate or billing rule changes, and keep the previous table available in Git for audits.
 
 Each turn starts a new `usage_records` list. Each entry contains `node`, `provider`, `model` and `usage`. Usage excludes prompts and answers. The pricing function adds the entire turn in integer ticks (10,000 per micro-USD), rounds half up to whole micro-USD, and applies the configured multiplier (default 3), again rounding half up.
 
