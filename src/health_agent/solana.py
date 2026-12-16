@@ -54,7 +54,8 @@ class SolanaRpc:
         return value["blockhash"], value["lastValidBlockHeight"]
 
     def block_height(self) -> int:
-        return self.call("getBlockHeight", [{"commitment": "confirmed"}])
+        """Finalized, so a height past a blockhash's last valid one is final."""
+        return self.call("getBlockHeight", [{"commitment": "finalized"}])
 
     def send(self, transaction_b64: str) -> str:
         return self.call("sendTransaction", [transaction_b64, {
@@ -63,6 +64,10 @@ class SolanaRpc:
     def status(self, signature: str) -> dict | None:
         result = self.call("getSignatureStatuses", [[signature], {"searchTransactionHistory": True}])
         return result["value"][0]
+
+    def account(self, address: Pubkey) -> dict | None:
+        return self.call("getAccountInfo", [str(address), {"encoding": "base64",
+                                                          "commitment": "confirmed"}])["value"]
 
     def token_balance(self, account: Pubkey) -> int:
         try:
@@ -99,6 +104,16 @@ def wallet_address(address: str) -> Pubkey | None:
     except ValueError:
         return None
     return key if str(key) == address and key.is_on_curve() else None
+
+
+def receivable(client: SolanaRpc, settings: Settings, destination: Pubkey) -> bool:
+    """Whether USDC sent here stays spendable by its owner: not the treasury itself,
+    and on chain either unused or a plain system-owned wallet. This refuses programs,
+    sysvars, mints and token accounts, whose USDC account nobody could sign for."""
+    if destination == treasury(settings).pubkey():
+        return False
+    info = client.account(destination)
+    return info is None or (info["owner"] == str(SYSTEM_PROGRAM) and not info["executable"])
 
 
 @dataclass(frozen=True)

@@ -271,6 +271,13 @@ async def withdraw(body: Withdrawal, creator: LiveCreator, key: Intent):
         raise HTTPException(422, "Enter a Solana wallet address")
     if not solana.configured(settings):
         raise HTTPException(503, "USDC withdrawals are not available yet")
+    try:
+        receivable = await run_in_threadpool(solana.receivable, solana.rpc(), settings, destination)
+    except Exception as exc:
+        logger.warning("Could not check withdrawal destination: %s", exc)
+        raise HTTPException(503, "Could not check the wallet address. Try again.") from exc
+    if not receivable:
+        raise HTTPException(422, "Enter a personal Solana wallet address, not a program, token or mint address")
     row = await run_in_threadpool(reserve, creator, key, body.amount_micro_usd, str(destination))
     if row.status == "pending" and row.tx_signature is None:
         await run_in_threadpool(broadcast, row.id)
@@ -381,10 +388,14 @@ def reconcile(payout_id: UUID) -> str:
         return "failed" if refund(payout_id, "Transfer was never sent", ("pending",)) else "pending"
 
     status = client.status(row.tx_signature)
-    if status is not None and status.get("err") is not None:
-        refund(payout_id, f"Transaction failed on chain: {status['err']}", ("submitted",))
-        return "failed"
-    if status is not None and status.get("confirmationStatus") == "finalized":
+    if status is not None:
+        # Only a finalized result is final: a failure on a dropped fork can still
+        # land and succeed on the canonical one, so refunding earlier could pay twice.
+        if status.get("confirmationStatus") != "finalized":
+            return "submitted"
+        if status.get("err") is not None:
+            refund(payout_id, f"Transaction failed on chain: {status['err']}", ("submitted",))
+            return "failed"
         with get_session_factory(settings).begin() as session:
             done = session.execute(text("""
                 UPDATE creator_payouts SET status = 'confirmed', updated_at = now()
@@ -393,17 +404,17 @@ def reconcile(payout_id: UUID) -> str:
             if done:
                 _event(session, payout_id, "confirmed", slot=status.get("slot"))
         return "confirmed"
-    if status is None and client.block_height() > row.last_valid_block_height:
-        # Re-check after the height read: a late landing would show up here.
+    if client.block_height() > row.last_valid_block_height:
+        # Past the finalized height no canonical block can include it. Re-check
+        # after the height read: a late landing would show up here.
         if client.status(row.tx_signature) is None:
             refund(payout_id, "Transaction expired before it landed", ("submitted",))
             return "failed"
         return "submitted"
-    if status is None:
-        try:
-            client.send(row.signed_transaction)  # same bytes, same signature
-        except Exception as exc:
-            logger.info("Rebroadcast of payout %s: %s", payout_id, exc)
+    try:
+        client.send(row.signed_transaction)  # same bytes, same signature
+    except Exception as exc:
+        logger.info("Rebroadcast of payout %s: %s", payout_id, exc)
     return "submitted"
 
 

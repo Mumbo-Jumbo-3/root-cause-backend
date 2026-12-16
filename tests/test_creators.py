@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import os
 from uuid import uuid4
 
 import httpx
@@ -139,6 +140,8 @@ class FakeRpc:
         self.send_error = None
         self.usdc = 100_000_000
         self.sol = 1_000_000_000
+        self.accounts: dict[str, dict] = {}
+        self.account_error = None
 
     def latest_blockhash(self):
         if self.blockhash_error:
@@ -160,6 +163,11 @@ class FakeRpc:
 
     def block_height(self):
         return self.height
+
+    def account(self, address):
+        if self.account_error:
+            raise self.account_error
+        return self.accounts.get(str(address))
 
     def token_balance(self, account):
         return self.usdc
@@ -261,6 +269,41 @@ def test_late_landing_after_uncertain_send_is_confirmed_not_refunded(client, pri
     chain.statuses[payout["tx_signature"]] = {"confirmationStatus": "finalized", "err": None}
     assert creators.reconcile_open() == {"confirmed": 1}
     assert creator_state(db_session_factory) == (0, 10_000_000)
+
+
+def test_failure_before_finality_waits_for_the_canonical_outcome(client, privy, db_session_factory, chain):
+    seed(db_session_factory, claimable=10_000_000)
+    payout = withdraw(client, privy("creator", [X])).json()
+    chain.height = 500  # even past expiry, a landed transaction is never refunded early
+    chain.statuses[payout["tx_signature"]] = {"confirmationStatus": "confirmed",
+                                              "err": {"InstructionError": [1, "Custom"]}}
+    assert creators.reconcile_open() == {"submitted": 1}
+    assert creator_state(db_session_factory) == (0, 10_000_000)
+    chain.statuses[payout["tx_signature"]] = {"confirmationStatus": "finalized", "err": None}
+    assert creators.reconcile_open() == {"confirmed": 1}
+    assert creator_state(db_session_factory) == (0, 10_000_000)
+
+
+def test_withdrawals_refuse_destinations_nobody_can_spend_from(
+    client, privy, db_session_factory, chain,
+):
+    seed(db_session_factory, claimable=10_000_000)
+    headers = privy("creator", [X])
+    treasury = str(Keypair.from_base58_string(os.environ["SOLANA_TREASURY_SECRET"]).pubkey())
+    mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    chain.accounts = {
+        mint: {"owner": str(solana.TOKEN_PROGRAM), "executable": False},
+        str(solana.TOKEN_PROGRAM): {"owner": "BPFLoader2111111111111111111111111111111111", "executable": True},
+        str(solana.SYSTEM_PROGRAM): {"owner": "NativeLoader1111111111111111111111111111111", "executable": True},
+        WALLET: {"owner": str(solana.SYSTEM_PROGRAM), "executable": False},
+    }
+    for destination in (treasury, mint, str(solana.TOKEN_PROGRAM), str(solana.SYSTEM_PROGRAM)):
+        assert withdraw(client, headers, destination=destination).status_code == 422, destination
+    chain.account_error = httpx.ConnectError("rpc down")
+    assert withdraw(client, headers).status_code == 503
+    assert creator_state(db_session_factory) == (10_000_000, 0) and chain.sent == []
+    chain.account_error = None
+    assert withdraw(client, headers).json()["status"] == "submitted"  # an existing wallet is fine
 
 
 def test_chain_failure_and_unprepared_transfers_refund_deterministically(client, privy, db_session_factory, chain):
