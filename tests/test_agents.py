@@ -347,6 +347,8 @@ def test_x_sources_drop_their_channel_label():
             "url": "https://x.com/river/status/1"}
     assert public_source(post).model_dump(exclude_none=True) == {
         "handle": "river", "url": "https://x.com/river/status/1"}
+    unlinked = {"title": "X search summary (no post link)"}
+    assert public_source(unlinked).model_dump(exclude_none=True) == unlinked
     book = {"title": "Magnesium — Grimhood", "handle": "grimhood"}
     assert public_source(book).model_dump(exclude_none=True) == book
 

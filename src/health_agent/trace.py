@@ -300,6 +300,9 @@ class Evidence:
     source: dict
 
 
+UNLINKED_X_TITLE = "X search summary (no post link)"
+
+
 def synthesis_documents(archive: list[Document], channels: list[tuple]) -> list[Evidence]:
     """One citable document per archive chunk or distinct fetched status ID."""
     evidence = []
@@ -329,7 +332,12 @@ def synthesis_documents(archive: list[Document], channels: list[tuple]) -> list[
                     if handle := tweet_handle(url):
                         source["handle"] = handle
                 document = finding_document(item, channel, post)
-                source["title"] = document["title"]
+                # Agents get a title that says what the source is, not the search channel.
+                source["title"] = (
+                    document["title"] if post
+                    else "X post" if source.get("url")
+                    else UNLINKED_X_TITLE
+                )
                 evidence.append(Evidence(document, str(item["id"]), source))
     return evidence
 

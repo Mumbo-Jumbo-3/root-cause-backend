@@ -72,6 +72,8 @@ def test_post_documents_are_unique_across_channels_and_only_verified_sources_ear
     assert {k: docs[3].source[k] for k in ("url", "handle")} == {
         "url": "https://x.com/one/status/3", "handle": "one"}
     assert "x_user_id" not in docs[3].source
+    unlinked = synthesis_documents([], [("Trusted", "x-trusted", [{"claim": "c"}])])
+    assert unlinked[0].source == {"title": "X search summary (no post link)"}
     assert citation_weights([cited("123456", 0, 1, 2, 3)], [d.source for d in docs]) == [
         {"x_user_id": "11", "handle": "one", "weight_chars": 2},
         {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},
