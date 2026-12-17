@@ -68,6 +68,10 @@ def test_post_documents_are_unique_across_channels_and_only_verified_sources_ear
         "archive", "@one: first", "@two: second", "no post",
     ]
     assert [doc.evidence_id for doc in docs][1:] == ["x-trusted-1", "x-trusted-1", "x-broad-2"]
+    # A post that couldn't be fetched keeps Grok's link, but earns nothing.
+    assert {k: docs[3].source[k] for k in ("url", "handle")} == {
+        "url": "https://x.com/one/status/3", "handle": "one"}
+    assert "x_user_id" not in docs[3].source
     assert citation_weights([cited("123456", 0, 1, 2, 3)], [d.source for d in docs]) == [
         {"x_user_id": "11", "handle": "one", "weight_chars": 2},
         {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},

@@ -321,6 +321,13 @@ def synthesis_documents(archive: list[Document], channels: list[tuple]) -> list[
                     if status_id:
                         seen.add(status_id)
                     source = {k: post[k] for k in ("handle", "url", "x_user_id") if post.get(k)}
+                elif item["source_urls"]:
+                    # The post couldn't be fetched, but Grok named it: keep the link.
+                    # No x_user_id, so an unverified post never earns a creator share.
+                    url = str(item["source_urls"][0])  # type: ignore[index]
+                    source = {"url": url}
+                    if handle := tweet_handle(url):
+                        source["handle"] = handle
                 document = finding_document(item, channel, post)
                 source["title"] = document["title"]
                 evidence.append(Evidence(document, str(item["id"]), source))
