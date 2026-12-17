@@ -2,14 +2,17 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-PRICING_VERSION = "2026-12-15"
+PRICING_VERSION = "2026-12-17"
 TICKS = 10_000
 
 # https://platform.claude.com/docs/en/about-claude/pricing
 # Input, cache read, 5-minute write, 1-hour write, output.
 ANTHROPIC = {
     "claude-haiku-4-5-20251001": (10_000, 1_000, 12_500, 20_000, 50_000),
+    "claude-haiku-5-5": (1_000, 100, 1_250, 2_000, 5_000),
     "claude-sonnet-4-6": (30_000, 3_000, 37_500, 60_000, 150_000),
+    "claude-sonnet-5": (20_000, 2_000, 25_000, 40_000, 100_000),
+    "claude-sonnet-5-5": (20_000, 1_000, 25_000, 40_000, 100_000),
 }
 
 
@@ -56,10 +59,14 @@ def _ticks(record: dict) -> int:
         if not (writes or hours):
             writes = details.get("cache_creation", 0)
         uncached = usage["input_tokens"] - reads - writes - hours
-        return (
+        total = (
             uncached * base + reads * hit + writes * short + hours * long
             + usage["output_tokens"] * output
         )
+        # Haiku 5.5 uses a 5x long-context tier above 100,000 input tokens.
+        if model == "claude-haiku-5-5" and usage["input_tokens"] > 100_000:
+            return total * 5
+        return total
     if provider == "voyage":
         return VOYAGE[model] * usage["total_tokens"]
     if provider == "xai":

@@ -94,8 +94,8 @@ def test_claude_records_in_a_checkpoint_are_limited_to_the_latest_turn(run_turn)
         state = run_turn()
         rows = [row for row in state["usage_records"] if row["provider"] == "anthropic"]
         assert [(r["node"], r["model"]) for r in rows] == [
-            ("classify_womens_health", "claude-haiku-4-5-20251001"),
-            ("claude_synthesize", "claude-sonnet-4-6"),
+            ("classify_womens_health", "claude-haiku-5-5"),
+            ("claude_synthesize", "claude-sonnet-5-5"),
         ]
         assert all(row["usage"]["input_token_details"]["cache_read"] == 10 for row in rows)
 
@@ -157,7 +157,7 @@ def test_full_run_meters_each_query_reranking_and_judgment(
     ingest_resources(settings)
     state = run_turn(settings)
     rows = state["usage_records"]
-    assert any(r["node"] == "sufficiency_gate" and r["model"] == "claude-sonnet-4-6" for r in rows)
+    assert any(r["node"] == "sufficiency_gate" and r["model"] == "claude-sonnet-5" for r in rows)
     assert sorted(
         (r["node"], r["model"], r["usage"]["total_tokens"])
         for r in rows if r["node"].startswith("rag_")

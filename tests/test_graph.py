@@ -1246,3 +1246,96 @@ def test_graph_reports_only_this_answers_cited_sources_and_coverage():
     assert second["messages"][-1].content == SYNTHESIS_FALLBACK_TEXT
     assert second["synthesis_ok"] is False
     assert second["answer_sources"] == second["creator_weights"] == []
+
+
+def test_sufficiency_gate_fast_passes_on_strong_reranked_evidence():
+    tracked_judge = _make_tracked_json_model({"sufficient": False, "reason": "should not run"})
+    fn = _get_node_func("sufficiency_gate", judge=tracked_judge)
+    strong_docs = [
+        Document(
+            page_content=f"chunk {i}",
+            metadata={"source_path": f"doc_{i}.md", "relevance_score": 0.8 if i < 4 else 0.5},
+        )
+        for i in range(6)
+    ]
+
+    result = fn(
+        {
+            **_base_gate_state(
+                trusted_status=STATUS_SUCCESS,
+                base_status=STATUS_SUCCESS,
+                enrich_status=STATUS_SUCCESS,
+            ),
+            "is_womens_health": False,
+            "merged_rag_docs": strong_docs,
+            "trusted_search_findings": [_finding(claim="c1"), _finding(claim="c2")],
+        }
+    )
+
+    assert tracked_judge.invoke.call_count == 0
+    assert result["sufficient"] is True
+    assert result["unrestricted_search_status"] == STATUS_SKIPPED
+
+
+def test_sufficiency_gate_does_not_fast_pass_when_womens_health_or_rag_branch_missing():
+    strong_docs = [
+        Document(
+            page_content=f"chunk {i}",
+            metadata={"source_path": f"doc_{i}.md", "relevance_score": 0.85},
+        )
+        for i in range(6)
+    ]
+    base_strong = {
+        **_base_gate_state(
+            trusted_status=STATUS_SUCCESS,
+            base_status=STATUS_SUCCESS,
+            enrich_status=STATUS_SUCCESS,
+        ),
+        "merged_rag_docs": strong_docs,
+        "trusted_search_findings": [_finding(claim="c1"), _finding(claim="c2")],
+    }
+
+    # Missing women's-health search findings when is_womens_health=True -> must run judge.
+    judge_wh = _make_tracked_json_model({"sufficient": False, "reason": "needs wh"})
+    fn_wh = _get_node_func("sufficiency_gate", judge=judge_wh)
+    res_wh = fn_wh(
+        {
+            **base_strong,
+            "is_womens_health": True,
+            "womens_health_search_status": STATUS_ERROR,
+            "womens_health_search_findings": [],
+        }
+    )
+    assert judge_wh.invoke.call_count == 1
+    assert res_wh["sufficient"] is False
+
+    # Partial RAG error -> must run judge.
+    judge_rag = _make_tracked_json_model({"sufficient": False, "reason": "partial rag error"})
+    fn_rag = _get_node_func("sufficiency_gate", judge=judge_rag)
+    res_rag = fn_rag(
+        {
+            **base_strong,
+            "is_womens_health": False,
+            "enrich_rag_status": STATUS_ERROR,
+        }
+    )
+    assert judge_rag.invoke.call_count == 1
+    assert res_rag["sufficient"] is False
+
+
+def test_synthesis_bounds_history_and_drops_leading_ai_message():
+    captured = {}
+    fn = _get_node_func("claude_synthesize", claude=_make_claude_model(captured))
+    # Odd number of prior messages (extra leading human) so [-8:] starts with an AIMessage.
+    history = [HumanMessage(content="orphan")]
+    for i in range(6):
+        history.append(HumanMessage(content=f"q{i}"))
+        history.append(AIMessage(content=f"a{i}"))
+    history.append(HumanMessage(content="latest question"))
+
+    fn(_synth_state(messages=history))
+
+    prior = captured["messages"][1:-1]
+    assert len(prior) <= 8
+    assert prior[0].type == "human"
+    assert prior[-1].content == "a5"

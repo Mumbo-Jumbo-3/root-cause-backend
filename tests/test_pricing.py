@@ -21,7 +21,7 @@ def test_price_claude_subtracts_cache_reads_and_both_write_ttls_from_normalized_
         }},
     ]
     assert price_usage(records) == {
-        "pricing_version": "2026-12-15",
+        "pricing_version": "2026-12-17",
         "upstream_cost_micro_usd": 106,
         "user_charge_micro_usd": 318,
     }
@@ -38,7 +38,7 @@ def test_round_once_after_combining_voyage_with_exact_xai_cost_including_tools()
     ]
     # 5000.16 + 0.24 + 0.10 = 5000.50
     assert price_usage(records, Decimal("2.5")) == {
-        "pricing_version": "2026-12-15",
+        "pricing_version": "2026-12-17",
         "upstream_cost_micro_usd": 5001,
         "user_charge_micro_usd": 12503,
     }
@@ -88,3 +88,23 @@ def test_every_default_model_is_priced_and_an_unpriced_one_is_named():
     assert unpriced_models(Settings()) == []
     settings = Settings(anthropic_synthesis_model="claude-opus-9", embedding_model="voyage-9")
     assert unpriced_models(settings) == ["claude-opus-9", "voyage-9"]
+
+
+def test_claude_5_and_5_5_models_price_accurately_including_haiku_long_context():
+    # Sonnet 5.5: 1000 in ($2/M = 2000 micro) + 1000 out ($10/M = 10000 micro) = 12000 micro-USD
+    sonnet_5_5 = {"provider": "anthropic", "model": "claude-sonnet-5-5", "usage": {
+        "input_tokens": 1_000, "output_tokens": 1_000,
+    }}
+    assert price_usage([sonnet_5_5])["upstream_cost_micro_usd"] == 12_000
+
+    # Haiku 5.5 <=100k: 10_000 in ($0.10/M = 1000 micro) + 2_000 out ($0.50/M = 1000 micro) = 2000
+    haiku_short = {"provider": "anthropic", "model": "claude-haiku-5-5", "usage": {
+        "input_tokens": 10_000, "output_tokens": 2_000,
+    }}
+    assert price_usage([haiku_short])["upstream_cost_micro_usd"] == 2_000
+
+    # Haiku 5.5 >100k: 5x tier -> 100_001 in ($0.50/M = 50000.5 micro) + 1_000 out ($2.50/M = 2500) = 52501
+    haiku_long = {"provider": "anthropic", "model": "claude-haiku-5-5", "usage": {
+        "input_tokens": 100_001, "output_tokens": 1_000,
+    }}
+    assert price_usage([haiku_long])["upstream_cost_micro_usd"] == 52_501

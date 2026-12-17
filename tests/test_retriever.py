@@ -250,9 +250,10 @@ def test_query_vector_rows_uses_single_order_by_and_sets_hnsw_ef_search():
             query_embedding=[0.0] * 1024,
         )
 
-    assert len(executed) == 2
+    assert len(executed) == 3
     assert str(executed[0]) == "SET LOCAL hnsw.ef_search = 160"
-    compiled = str(executed[1])
+    assert str(executed[1]) == "SET LOCAL random_page_cost = 1.1"
+    compiled = str(executed[2])
     assert "ORDER BY distance ASC" in compiled
     assert "chunk_index ASC" not in compiled
 

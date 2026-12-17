@@ -50,9 +50,16 @@ STATUS_SKIPPED = "skipped"
 
 NO_RAG_RESULTS = "No relevant documents found."
 
-# How much of the conversation the classifier sees when rewriting a follow-up.
+# How much of the conversation the classifier and synthesis steps see.
 HISTORY_MESSAGES = 6
 HISTORY_MESSAGE_CHARS = 1500
+SYNTHESIS_HISTORY_MESSAGES = 8
+
+# Cross-encoder rerank thresholds for zero-cost sufficiency fast-pass.
+FAST_GATE_MIN_DOCS = 6
+FAST_GATE_MIN_STRONG_DOCS = 3
+FAST_GATE_STRONG_SCORE = 0.65
+FAST_GATE_MIN_FINDINGS = 2
 
 SYNTHESIS_FALLBACK_TEXT = (
     "I wasn't able to assemble a complete answer from the evidence I gathered. "
@@ -120,6 +127,43 @@ class WomensHealthSearchAnalysis(BaseModel):
 class QuestionAnalysis(BaseModel):
     is_womens_health: bool
     standalone_question: str = ""
+
+
+def _bounded_history(messages: list) -> list:
+    """Keep recent prior turns and ensure history starts on a human message."""
+    recent = list(messages[-SYNTHESIS_HISTORY_MESSAGES:])
+    while recent and getattr(recent[0], "type", None) != "human":
+        recent.pop(0)
+    return recent
+
+
+def _has_strong_evidence(state: AgentState) -> bool:
+    """Skip the LLM judge when every consulted evidence channel is strong."""
+    if state.get("trusted_search_status") != STATUS_SUCCESS:
+        return False
+    if (
+        state.get("base_rag_status") == STATUS_ERROR
+        or state.get("enrich_rag_status") == STATUS_ERROR
+    ):
+        return False
+    if state.get("is_womens_health"):
+        if state.get("womens_health_search_status") != STATUS_SUCCESS:
+            return False
+        if not (state.get("womens_health_search_findings") or []):
+            return False
+    findings = state.get("trusted_search_findings") or []
+    if len(findings) < FAST_GATE_MIN_FINDINGS:
+        return False
+    merged_docs = state.get("merged_rag_docs") or []
+    if len(merged_docs) < FAST_GATE_MIN_DOCS:
+        return False
+    strong_docs = sum(
+        1
+        for doc in merged_docs
+        if isinstance(doc.metadata.get("relevance_score"), (int, float))
+        and float(doc.metadata["relevance_score"]) >= FAST_GATE_STRONG_SCORE
+    )
+    return strong_docs >= FAST_GATE_MIN_STRONG_DOCS
 
 
 def _message_text(message) -> str:
@@ -281,12 +325,12 @@ def build_graph(settings: Settings, checkpointer=None):
 
     trusted_search_system = f"""You are a knowledgeable health and wellness assistant.
 Use X Search results to answer the user's question while prioritizing these trusted
-accounts: {accounts}.
+accounts: {accounts}. Keep tool searches focused and minimal, and always run at least
+one X Search tool call before answering.
 
 Return ONLY a JSON object with:
-- "findings": 3-10 objects grounded in relevant posts from those accounts. Prefer
-  3-5 findings unless the question has multiple distinct clinical or practical facets.
-  Each finding must include:
+- "findings": 3-5 focused, high-signal objects (at most 6) grounded in relevant posts from
+  those accounts. Each finding must include:
   - "claim": a specific, non-duplicative, evidence-grounded point
   - "source_urls": an array of exact X post URLs supporting the claim
   - "relevance": why this finding matters for the user's question
@@ -301,7 +345,8 @@ reconstruct, or fabricate URLs. Include at most 3 URLs per finding.
 Do not include any text outside the JSON object."""
 
     unrestricted_search_system = """You are a knowledgeable health and wellness assistant.
-Use unrestricted X Search results to answer the user's question.
+Use unrestricted X Search results to answer the user's question. Always run at least one
+X Search tool call before answering.
 
 Return ONLY a JSON object with:
 - "findings": 3-10 objects grounded in relevant posts from X Search. Prefer
@@ -318,16 +363,16 @@ Do not include any text outside the JSON object."""
 
     womens_health_search_system = f"""You are a knowledgeable women's health assistant.
 Use X Search results to answer the user's question, prioritizing these trusted
-women's-health accounts: {womens_health_accounts}.
+women's-health accounts: {womens_health_accounts}. Keep tool searches focused and minimal,
+and always run at least one X Search tool call before answering.
 
 Focus on aspects specific to female physiology, pregnancy, postpartum,
 breastfeeding, fertility, menstrual/hormonal cycles, or motherhood as
 relevant to the question.
 
 Return ONLY a JSON object with:
-- "findings": 3-10 objects grounded in relevant posts from those accounts. Prefer
-  3-5 findings unless the question has multiple distinct clinical or practical facets.
-  Each finding must include:
+- "findings": 3-5 focused, high-signal objects (at most 6) grounded in relevant posts from
+  those accounts. Each finding must include:
   - "claim": a specific, non-duplicative, evidence-grounded point
   - "source_urls": an array of exact X post URLs supporting the claim
   - "relevance": why this finding matters for the user's question
@@ -767,6 +812,20 @@ Do not include any text outside the JSON object."""
                 "gate_reason": reason,
             }
 
+        if _has_strong_evidence(state):
+            reason = "Strong evidence from the curated archive and trusted accounts covers this question."
+            logger.info("Sufficiency gate: strong rerank fast-pass, skipping LLM judge")
+            return {
+                **_complete_phase(
+                    "gate", {"sufficient": True}, {"sufficient": True, "reason": reason}
+                ),
+                "sufficient": True,
+                "gate_reason": reason,
+                "unrestricted_search_findings": [],
+                "unrestricted_search_response": "",
+                "unrestricted_search_status": STATUS_SKIPPED,
+            }
+
         user_question = state["question"]
         judge_sections = [
             f"## User Question\n{user_question}",
@@ -896,7 +955,7 @@ Do not include any text outside the JSON object."""
 
         messages = [
             SystemMessage(content=synthesis_system),
-            *state["messages"][:-1],
+            *_bounded_history(state["messages"][:-1]),
             HumanMessage(content=human_content),
         ]
 

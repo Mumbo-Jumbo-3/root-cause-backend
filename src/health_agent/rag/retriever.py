@@ -233,11 +233,13 @@ def _query_vector_rows(
     )
     if not include_embedding:
         stmt = stmt.options(defer(AgentResourceChunk.embedding))
-    # Ensure HNSW explores enough candidates for `limit` (pgvector defaults ef_search to 40).
+    # Ensure HNSW explores enough candidates for `limit` (pgvector defaults ef_search to 40)
+    # and tell Postgres's planner we're on SSD/RAM (Neon defaults random_page_cost to 4).
     ef_search = max(int(settings.hnsw_ef_search), int(limit) * 2)
     session_factory = get_session_factory(settings)
     with session_factory() as session:
         session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
+        session.execute(text("SET LOCAL random_page_cost = 1.1"))
         rows = session.execute(stmt).all()
 
     return query_embedding, rows

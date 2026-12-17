@@ -26,13 +26,24 @@ def _search_client(model: str) -> httpx.Client:
     return httpx.Client(event_hooks={"response": [capture]})
 
 
+def _anthropic_thinking_kwargs(model: str) -> dict:
+    # Claude 5.x models enable adaptive thinking by default, adding 5-7s TTFT and hidden output
+    # tokens. Sonnet 5.5 uses "between_tools" to skip pre-response thinking; Sonnet 5 and Haiku 5.5
+    # use "disabled". Older models (e.g. Sonnet 4.6) need no thinking override.
+    if model == "claude-sonnet-5-5":
+        return {"thinking": {"type": "between_tools"}}
+    if model in ("claude-sonnet-5", "claude-haiku-5-5"):
+        return {"thinking": {"type": "disabled"}}
+    return {}
+
+
 def get_trusted_grok_model(settings: Settings) -> ChatXAI:
     return ChatXAI(
         model=settings.trusted_xai_model,
         http_client=_search_client(settings.trusted_xai_model),
         api_key=settings.xai_api_key,
         disable_streaming="tool_calling",
-        extra_body={"reasoning_effort": settings.trusted_xai_reasoning_effort},
+        reasoning={"effort": settings.trusted_xai_reasoning_effort},
     )
 
 
@@ -42,7 +53,7 @@ def get_unrestricted_grok_model(settings: Settings) -> ChatXAI:
         http_client=_search_client(settings.unrestricted_xai_model),
         api_key=settings.xai_api_key,
         disable_streaming="tool_calling",
-        extra_body={"reasoning_effort": settings.unrestricted_xai_reasoning_effort},
+        reasoning={"effort": settings.unrestricted_xai_reasoning_effort},
     )
 
 
@@ -50,6 +61,8 @@ def get_claude_synthesis_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_synthesis_model,
         api_key=settings.anthropic_api_key,
+        max_tokens=8192,
+        **_anthropic_thinking_kwargs(settings.anthropic_synthesis_model),
     )
 
 
@@ -57,6 +70,7 @@ def get_claude_judge_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_judge_model,
         api_key=settings.anthropic_api_key,
+        **_anthropic_thinking_kwargs(settings.anthropic_judge_model),
     )
 
 
@@ -64,6 +78,7 @@ def get_claude_classifier_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_classifier_model,
         api_key=settings.anthropic_api_key,
+        **_anthropic_thinking_kwargs(settings.anthropic_classifier_model),
     )
 
 
