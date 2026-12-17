@@ -126,3 +126,145 @@ def test_queries_and_rerank_share_one_voyage_client_without_tokenizing():
         client.tokenize.assert_not_called()
     finally:
         models.voyage_client.cache_clear()
+
+
+def test_hybrid_v2_batches_multi_query_embeddings_and_passes_vectors():
+    settings = Settings(
+        retrieval_strategy="hybrid_v2",
+        database_url="postgresql://example/db",
+        voyage_api_key="test-key",
+    )
+    with (
+        patch(
+            "health_agent.rag.retriever._embed_queries",
+            return_value=[[0.1, 0.2], [0.3, 0.4]],
+        ) as batch_embed,
+        patch(
+            "health_agent.rag.retriever._query_vector_candidate_chunks",
+            return_value=[_doc("v", "v.md")],
+        ) as vector_search,
+        patch(
+            "health_agent.rag.retriever.query_keyword_chunks",
+            return_value=[_doc("k", "k.md")],
+        ),
+    ):
+        retrieve_documents(["magnesium sleep", "magnesium gaba"], settings)
+
+    batch_embed.assert_called_once_with(["magnesium sleep", "magnesium gaba"], settings)
+    passed_embeddings = [call.kwargs["query_embedding"] for call in vector_search.call_args_list]
+    assert sorted(passed_embeddings) == [[0.1, 0.2], [0.3, 0.4]]
+
+
+def test_rerank_caps_candidates_and_packs_by_source_diversity():
+    from types import SimpleNamespace
+
+    settings = Settings(
+        voyage_api_key="test-key",
+        reranker_top_k=3,
+        reranker_max_candidates=5,
+        reranker_max_per_source=1,
+        reranker_score_threshold=0.3,
+    )
+    docs = [
+        _doc("a1", "a.md"),
+        _doc("a2", "a.md"),
+        _doc("b1", "b.md"),
+        _doc("c1", "c.md"),
+        _doc("d1", "d.md"),
+        _doc("dropped_candidate", "e.md"),
+    ]
+    fake_client = SimpleNamespace(
+        rerank=lambda query, documents, model, top_k: SimpleNamespace(
+            total_tokens=42,
+            results=[
+                SimpleNamespace(index=0, relevance_score=0.95),
+                SimpleNamespace(index=1, relevance_score=0.90),
+                SimpleNamespace(index=2, relevance_score=0.85),
+                SimpleNamespace(index=3, relevance_score=0.80),
+            ],
+        )
+    )
+    with patch("health_agent.rag.retriever.voyage_client", return_value=fake_client):
+        reranked = retriever.rerank_documents("magnesium", docs, settings)
+
+    assert [d.page_content for d in reranked] == ["a1", "b1", "c1"]
+
+
+def test_legacy_batches_multi_query_embeddings_and_passes_vectors():
+    settings = Settings(
+        retrieval_strategy="legacy",
+        database_url="postgresql://example/db",
+        voyage_api_key="test-key",
+    )
+    with (
+        patch(
+            "health_agent.rag.retriever._embed_queries",
+            return_value=[[0.1, 0.2], [0.3, 0.4]],
+        ) as batch_embed,
+        patch(
+            "health_agent.rag.retriever.query_vector_chunks",
+            return_value=[_doc("v", "v.md")],
+        ) as vector_search,
+        patch(
+            "health_agent.rag.retriever.query_keyword_chunks",
+            return_value=[_doc("k", "k.md")],
+        ),
+    ):
+        retrieve_documents(["magnesium sleep", "magnesium gaba"], settings)
+
+    batch_embed.assert_called_once_with(["magnesium sleep", "magnesium gaba"], settings)
+    passed_embeddings = [call.kwargs["query_embedding"] for call in vector_search.call_args_list]
+    assert sorted(passed_embeddings) == [[0.1, 0.2], [0.3, 0.4]]
+
+
+def test_query_vector_rows_uses_single_order_by_and_sets_hnsw_ef_search():
+    from unittest.mock import MagicMock
+
+    executed = []
+    fake_session = MagicMock()
+
+    def _execute(stmt):
+        executed.append(stmt)
+        res = MagicMock()
+        res.all.return_value = []
+        return res
+
+    fake_session.execute.side_effect = _execute
+    fake_session.__enter__.return_value = fake_session
+    fake_session.__exit__.return_value = False
+
+    settings = Settings(
+        database_url="postgresql://example/db",
+        voyage_api_key="test-key",
+        hnsw_ef_search=100,
+    )
+    with patch(
+        "health_agent.rag.retriever.get_session_factory",
+        return_value=lambda: fake_session,
+    ):
+        retriever._query_vector_rows(
+            "magnesium",
+            settings,
+            limit=80,
+            include_embedding=False,
+            query_embedding=[0.0] * 1024,
+        )
+
+    assert len(executed) == 2
+    assert str(executed[0]) == "SET LOCAL hnsw.ef_search = 160"
+    compiled = str(executed[1])
+    assert "ORDER BY distance ASC" in compiled
+    assert "chunk_index ASC" not in compiled
+
+
+def test_mmr_picks_most_relevant_then_diversifies():
+    query = [1.0, 0.0]
+    candidates = [
+        [0.8, 0.6],       # best match (sim=0.8)
+        [0.79, 0.61],     # near-duplicate of 0 (sim=0.79, sim_to_0≈1.0)
+        [0.75, -0.66],    # slightly lower query sim (0.75) but diverse from 0 (sim_to_0≈0.2)
+        [0.0, 0.0],       # zero vector
+    ]
+    selected = retriever._maximal_marginal_relevance(query, candidates, lambda_mult=0.7, k=3)
+    assert selected[:2] == [0, 2]
+    assert len(selected) == 3

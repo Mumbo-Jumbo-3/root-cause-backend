@@ -55,6 +55,9 @@ class Settings(BaseSettings):
 
     reranker_model: str = "rerank-2.5"
     reranker_top_k: int = 12
+    reranker_max_candidates: int = 80
+    reranker_max_per_source: int = 5
+    hnsw_ef_search: int = 100
     retrieval_strategy: Literal["legacy", "hybrid_v2"] = "legacy"
     retrieval_k: int = 10
     keyword_k: int = 30

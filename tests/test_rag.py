@@ -245,3 +245,10 @@ def test_search_vector_migration_adds_gin_index():
 
     assert "search_vector" in migration
     assert 'postgresql_using="gin"' in migration
+
+
+def test_embedding_hnsw_migration_adds_cosine_index():
+    migration = Path("alembic/versions/20261217_01_resource_embedding_hnsw.py").read_text()
+
+    assert "USING hnsw" in migration
+    assert "vector_cosine_ops" in migration

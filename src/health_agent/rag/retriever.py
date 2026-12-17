@@ -1,8 +1,11 @@
 import copy
-import math
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
+import numpy as np
 from langchain_core.documents import Document
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import defer
 
 from health_agent.config import Settings
 from health_agent.db import AgentResourceChunk, get_session_factory
@@ -11,16 +14,20 @@ from health_agent.metering import record_usage
 from health_agent.models import voyage_client
 
 
-def _embed_query(query: str, settings: Settings) -> list[float]:
-    # Same request VoyageAIEmbeddings.embed_query makes, minus its token counting, which loads a tokenizer.
+def _embed_queries(queries: list[str], settings: Settings) -> list[list[float]]:
+    # Same request VoyageAIEmbeddings makes, batched into one call and without loading a tokenizer.
     result = voyage_client(settings.voyage_api_key).embed(
-        [query],
+        queries,
         model=settings.embedding_model,
         input_type="query",
         output_dimension=EMBEDDING_DIMENSIONS,
     )
     record_usage("voyage", settings.embedding_model, {"total_tokens": result.total_tokens})
-    return result.embeddings[0]
+    return result.embeddings
+
+
+def _embed_query(query: str, settings: Settings) -> list[float]:
+    return _embed_queries([query], settings)[0]
 
 
 def _chunk_to_document(chunk: AgentResourceChunk) -> Document:
@@ -153,16 +160,6 @@ def reciprocal_rank_fusion(
     return fused_docs
 
 
-def _cosine_similarity(left: list[float], right: list[float]) -> float:
-    numerator = sum(a * b for a, b in zip(left, right))
-    left_norm = math.sqrt(sum(a * a for a in left))
-    right_norm = math.sqrt(sum(b * b for b in right))
-    denominator = left_norm * right_norm
-    if denominator == 0:
-        return 0.0
-    return numerator / denominator
-
-
 def _maximal_marginal_relevance(
     query_embedding: list[float],
     candidate_embeddings: list[list[float]],
@@ -172,53 +169,76 @@ def _maximal_marginal_relevance(
     if not candidate_embeddings or k <= 0:
         return []
 
-    query_similarities = [
-        _cosine_similarity(query_embedding, candidate_embedding)
-        for candidate_embedding in candidate_embeddings
-    ]
-    selected = [max(range(len(candidate_embeddings)), key=query_similarities.__getitem__)]
-    remaining = set(range(len(candidate_embeddings))) - set(selected)
+    query_vec = np.asarray(query_embedding, dtype=np.float32)
+    cand_mat = np.asarray(candidate_embeddings, dtype=np.float32)
+    query_norm = float(np.linalg.norm(query_vec))
+    cand_norms = np.linalg.norm(cand_mat, axis=1)
 
-    while remaining and len(selected) < min(k, len(candidate_embeddings)):
-        best_index = None
-        best_score = float("-inf")
-        for candidate_index in remaining:
-            diversity_penalty = max(
-                _cosine_similarity(
-                    candidate_embeddings[candidate_index],
-                    candidate_embeddings[selected_index],
-                )
-                for selected_index in selected
-            )
-            mmr_score = (
-                lambda_mult * query_similarities[candidate_index]
-                - (1 - lambda_mult) * diversity_penalty
-            )
-            if mmr_score > best_score:
-                best_score = mmr_score
-                best_index = candidate_index
+    if query_norm == 0.0:
+        query_sims = np.zeros(len(candidate_embeddings), dtype=np.float32)
+    else:
+        safe_norms = np.where(cand_norms == 0.0, 1.0, cand_norms)
+        query_sims = np.where(
+            cand_norms == 0.0,
+            0.0,
+            (cand_mat @ query_vec) / (safe_norms * query_norm),
+        )
 
-        if best_index is None:
+    # Pre-normalize candidates once for O(1) dot-product similarity updates.
+    normed = np.zeros_like(cand_mat)
+    nonzero = cand_norms > 0.0
+    normed[nonzero] = cand_mat[nonzero] / cand_norms[nonzero, None]
+
+    target = min(k, len(candidate_embeddings))
+    first = int(np.argmax(query_sims))
+    selected = [first]
+    selected_mask = np.zeros(len(candidate_embeddings), dtype=bool)
+    selected_mask[first] = True
+    max_sim_to_selected = normed @ normed[first]
+
+    while len(selected) < target:
+        scores = lambda_mult * query_sims - (1.0 - lambda_mult) * max_sim_to_selected
+        scores = np.where(selected_mask, -np.inf, scores)
+        best_index = int(np.argmax(scores))
+        if not np.isfinite(scores[best_index]):
             break
         selected.append(best_index)
-        remaining.remove(best_index)
+        selected_mask[best_index] = True
+        if len(selected) < target:
+            max_sim_to_selected = np.maximum(max_sim_to_selected, normed @ normed[best_index])
 
     return selected
 
 
-def _query_vector_rows(query: str, settings: Settings, limit: int):
+def _query_vector_rows(
+    query: str,
+    settings: Settings,
+    limit: int,
+    *,
+    include_embedding: bool = True,
+    query_embedding: list[float] | None = None,
+):
     if not settings.database_url.strip():
         raise RuntimeError("DATABASE_URL must be set for vector retrieval.")
 
-    query_embedding = _embed_query(query, settings)
+    if query_embedding is None:
+        query_embedding = _embed_query(query, settings)
     distance = AgentResourceChunk.embedding.cosine_distance(query_embedding).label("distance")
+    # Single-column ORDER BY lets Postgres use the HNSW index scan; a secondary tiebreaker
+    # forces a sort/seq-scan fallback.
+    stmt = (
+        select(AgentResourceChunk, distance)
+        .order_by(distance.asc())
+        .limit(limit)
+    )
+    if not include_embedding:
+        stmt = stmt.options(defer(AgentResourceChunk.embedding))
+    # Ensure HNSW explores enough candidates for `limit` (pgvector defaults ef_search to 40).
+    ef_search = max(int(settings.hnsw_ef_search), int(limit) * 2)
     session_factory = get_session_factory(settings)
     with session_factory() as session:
-        rows = session.execute(
-            select(AgentResourceChunk, distance)
-            .order_by(distance.asc(), AgentResourceChunk.chunk_index.asc())
-            .limit(limit)
-        ).all()
+        session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
+        rows = session.execute(stmt).all()
 
     return query_embedding, rows
 
@@ -228,8 +248,15 @@ def _query_vector_candidate_chunks(
     settings: Settings,
     *,
     limit: int,
+    query_embedding: list[float] | None = None,
 ) -> list[Document]:
-    _, rows = _query_vector_rows(query, settings, limit)
+    _, rows = _query_vector_rows(
+        query,
+        settings,
+        limit,
+        include_embedding=False,
+        query_embedding=query_embedding,
+    )
     docs: list[Document] = []
     for rank, (chunk, distance) in enumerate(rows, start=1):
         doc = _chunk_to_document(chunk)
@@ -253,13 +280,23 @@ def query_vector_candidate_chunks(
     return _query_vector_candidate_chunks(query, settings, limit=limit)
 
 
-def query_vector_chunks(query: str, settings: Settings) -> list[Document]:
-    query_embedding, rows = _query_vector_rows(query, settings, settings.retrieval_fetch_k)
+def query_vector_chunks(
+    query: str,
+    settings: Settings,
+    *,
+    query_embedding: list[float] | None = None,
+) -> list[Document]:
+    query_embedding, rows = _query_vector_rows(
+        query,
+        settings,
+        settings.retrieval_fetch_k,
+        query_embedding=query_embedding,
+    )
     if not rows:
         return []
 
     candidate_chunks = [row[0] for row in rows]
-    candidate_embeddings = [list(chunk.embedding) for chunk in candidate_chunks]
+    candidate_embeddings = [chunk.embedding for chunk in candidate_chunks]
     selected_indices = _maximal_marginal_relevance(
         query_embedding=query_embedding,
         candidate_embeddings=candidate_embeddings,
@@ -297,6 +334,7 @@ def query_keyword_chunks(
     with session_factory() as session:
         rows = session.execute(
             select(AgentResourceChunk, rank)
+            .options(defer(AgentResourceChunk.embedding))
             .where(AgentResourceChunk.search_vector.op("@@")(tsquery))
             .order_by(rank.desc(), AgentResourceChunk.chunk_index.asc())
             .limit(limit or settings.keyword_k)
@@ -331,47 +369,84 @@ def _normalize_retrieval_queries(queries: list[str]) -> list[str]:
     return normalized
 
 
+_MAX_DB_WORKERS = 4
+
+
 def _retrieve_legacy(queries: list[str], settings: Settings) -> list[Document]:
+    query_weight_divisor = max(len(queries), 1)
+    precomputed_embeddings: list[list[float] | None] = [None] * len(queries)
+    if len(queries) > 1 and settings.database_url.strip():
+        precomputed_embeddings = _embed_queries(queries, settings)
+
+    def _run_vector(query: str, embedding: list[float] | None) -> list[Document]:
+        if embedding is not None:
+            return query_vector_chunks(query, settings, query_embedding=embedding)
+        return query_vector_chunks(query, settings)
+
+    def _run_keyword(query: str) -> list[Document]:
+        return query_keyword_chunks(query, settings)
+
+    max_workers = min(len(queries) * 2, _MAX_DB_WORKERS)
     result_lists: list[list[Document]] = []
     weights: list[float] = []
-    query_weight_divisor = max(len(queries), 1)
-
-    for query in queries:
-        result_lists.extend([
-            query_vector_chunks(query, settings),
-            query_keyword_chunks(query, settings),
-        ])
-        weights.extend([
-            settings.vector_weight / query_weight_divisor,
-            settings.keyword_weight / query_weight_divisor,
-        ])
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = []
+        for query, embedding in zip(queries, precomputed_embeddings):
+            futures.append(pool.submit(copy_context().run, _run_vector, query, embedding))
+            futures.append(pool.submit(copy_context().run, _run_keyword, query))
+            weights.extend([
+                settings.vector_weight / query_weight_divisor,
+                settings.keyword_weight / query_weight_divisor,
+            ])
+        for future in futures:
+            result_lists.append(future.result())
 
     fused = reciprocal_rank_fusion(result_lists, weights, k=settings.rrf_k)
     return fused[: settings.retrieval_fetch_k]
 
 
 def _retrieve_hybrid_v2(queries: list[str], settings: Settings) -> list[Document]:
-    result_lists: list[list[Document]] = []
-    weights: list[float] = []
     query_weight_divisor = max(len(queries), 1)
+    # Batch query embeddings into a single Voyage request when expanding across multiple queries.
+    precomputed_embeddings: list[list[float] | None] = [None] * len(queries)
+    if len(queries) > 1 and settings.database_url.strip():
+        precomputed_embeddings = _embed_queries(queries, settings)
 
-    for query in queries:
-        result_lists.extend([
-            _query_vector_candidate_chunks(
+    def _run_vector(query: str, embedding: list[float] | None) -> list[Document]:
+        if embedding is not None:
+            return _query_vector_candidate_chunks(
                 query,
                 settings,
                 limit=settings.retrieval_fetch_k,
-            ),
-            query_keyword_chunks(
-                query,
-                settings,
-                limit=settings.keyword_fetch_k,
-            ),
-        ])
-        weights.extend([
-            settings.vector_weight / query_weight_divisor,
-            settings.keyword_weight / query_weight_divisor,
-        ])
+                query_embedding=embedding,
+            )
+        return _query_vector_candidate_chunks(
+            query,
+            settings,
+            limit=settings.retrieval_fetch_k,
+        )
+
+    def _run_keyword(query: str) -> list[Document]:
+        return query_keyword_chunks(
+            query,
+            settings,
+            limit=settings.keyword_fetch_k,
+        )
+
+    max_workers = min(len(queries) * 2, _MAX_DB_WORKERS)
+    result_lists: list[list[Document]] = []
+    weights: list[float] = []
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = []
+        for query, embedding in zip(queries, precomputed_embeddings):
+            futures.append(pool.submit(copy_context().run, _run_vector, query, embedding))
+            futures.append(pool.submit(copy_context().run, _run_keyword, query))
+            weights.extend([
+                settings.vector_weight / query_weight_divisor,
+                settings.keyword_weight / query_weight_divisor,
+            ])
+        for future in futures:
+            result_lists.append(future.result())
 
     fused = reciprocal_rank_fusion(result_lists, weights, k=settings.rrf_k)
     return fused[: settings.retrieval_fetch_k]
@@ -389,11 +464,53 @@ def retrieve_documents(queries: list[str], settings: Settings) -> list[Document]
     raise RuntimeError(f"Unsupported retrieval strategy: {settings.retrieval_strategy}")
 
 
+def pack_diverse_documents(
+    docs: list[Document],
+    *,
+    target_k: int,
+    max_per_source: int,
+) -> list[Document]:
+    """Keep top-ranked docs while capping chunks per source, then backfill overflow."""
+    if max_per_source <= 0:
+        return docs[:target_k]
+    selected: list[Document] = []
+    overflow: list[Document] = []
+    per_source: dict[str, int] = {}
+
+    for doc in docs:
+        source_key = str(doc.metadata.get("source_path") or doc.metadata.get("source") or "")
+        if not source_key or per_source.get(source_key, 0) < max_per_source:
+            selected.append(doc)
+            if source_key:
+                per_source[source_key] = per_source.get(source_key, 0) + 1
+            if len(selected) >= target_k:
+                return selected
+        else:
+            overflow.append(doc)
+
+    remaining = target_k - len(selected)
+    if remaining > 0 and overflow:
+        selected.extend(overflow[:remaining])
+    return selected
+
+
 def rerank_documents(
     query: str, docs: list[Document], settings: Settings, *, post_matching: bool = False
 ) -> list[Document]:
     if not docs:
         return docs
+
+    candidates = (
+        docs
+        if post_matching
+        else docs[: max(settings.reranker_max_candidates, settings.reranker_top_k)]
+    )
+    use_packing = not post_matching and settings.reranker_max_per_source > 0
+    rerank_top_k = (
+        min(len(candidates), settings.reranker_top_k * 2)
+        if use_packing
+        else settings.reranker_top_k
+    )
 
     client = (
         voyage_client(settings.voyage_api_key, post_matching=True)
@@ -401,17 +518,23 @@ def rerank_documents(
     )
     result = client.rerank(
         query=query,
-        documents=[doc.page_content for doc in docs],
+        documents=[doc.page_content for doc in candidates],
         model=settings.reranker_model,
-        top_k=settings.reranker_top_k,
+        top_k=rerank_top_k,
     )
 
     record_usage("voyage", settings.reranker_model, {"total_tokens": result.total_tokens})
     reranked: list[Document] = []
     for item in result.results:
         if item.relevance_score >= settings.reranker_score_threshold:
-            doc = docs[item.index]
+            doc = candidates[item.index]
             doc.metadata["relevance_score"] = item.relevance_score
             reranked.append(doc)
+    if use_packing:
+        return pack_diverse_documents(
+            reranked,
+            target_k=settings.reranker_top_k,
+            max_per_source=settings.reranker_max_per_source,
+        )
     return reranked
 
