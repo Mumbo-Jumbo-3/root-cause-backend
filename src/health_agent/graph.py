@@ -492,7 +492,7 @@ Do not include any text outside the JSON object."""
             result = QuestionAnalysis(**parsed)
             # A first message is researched verbatim; only follow-ups are rewritten.
             question = (transcript and result.standalone_question.strip()) or latest
-            route = result.route
+            route = ROUTE_RESEARCH if state.get("research_only") else result.route
             if question != latest:
                 logger.info("Researching follow-up %r as %r", latest, question)
             _emit_phase(

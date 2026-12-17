@@ -1392,6 +1392,33 @@ def test_conversational_route_skips_research_and_omits_research_trace():
     assert conv_captured["messages"][-1].content == "thanks!"
 
 
+def test_research_only_runs_ignore_a_conversational_route():
+    classifier = _make_json_model({"is_womens_health": False, "route": "conversational"})
+    conv_claude = MagicMock()
+    conv_claude.invoke.side_effect = AssertionError("agent runs must not get a conversational reply")
+    synth_claude = MagicMock()
+    synth_claude.invoke.return_value = AIMessage(
+        content=[{"type": "text", "text": "researched", "citations": [{"document_index": 0}]}]
+    )
+    graph = _build_graph(
+        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
+        judge=_make_json_model({"sufficient": True, "reason": "covered"}),
+        claude=synth_claude,
+        conversational_claude=conv_claude,
+        classifier=classifier,
+    )
+    patches = _patched_rag()
+    with patches[0], patches[1], patch("health_agent.x_posts.fetch_posts", return_value=[]):
+        result = graph.invoke(
+            {"messages": [HumanMessage(content="thanks!")], "research_only": True}
+        )
+
+    assert result["route"] == "research"
+    assert result["trusted_search_status"] != STATUS_SKIPPED
+    assert "research_trace" in result["messages"][-1].additional_kwargs
+    assert synth_claude.invoke.call_count == 1
+
+
 def test_conversational_followup_after_research_clears_trace_and_sources():
     classifier = MagicMock()
     classifier.invoke.side_effect = [

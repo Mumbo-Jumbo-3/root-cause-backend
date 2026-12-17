@@ -142,11 +142,12 @@ class Run:
                 thread.title = question.strip()[:120]
         return cls(run_id, user_id, thread_id, question)
 
-    async def execute(self, graph, events=None) -> tuple[dict, dict]:
+    async def execute(self, graph, events=None, research_only=False) -> tuple[dict, dict]:
         """Run the graph, then settle once. Errors and fallback answers cost nothing."""
         config = {"configurable": {"thread_id": self.thread_id}, "run_id": self.id,
                   "metadata": {"user_id": str(self.user_id)}}
-        payload = {"messages": [HumanMessage(content=self.question, id=str(self.id))]}
+        payload = {"messages": [HumanMessage(content=self.question, id=str(self.id))],
+                   "research_only": research_only}
         try:
             async for mode, chunk in graph.astream(
                 payload, config=config, stream_mode=["messages", "updates", "custom"],
@@ -169,7 +170,8 @@ async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | N
     """REST and MCP entry point. Returns the REST shape or raises HTTPException."""
     run = await asyncio.to_thread(Run.prepare, user_id, question, conversation_id)
     try:
-        values, charge = await run.execute(graph)
+        # The calling agent rewrites answers itself, so every call it pays for is researched.
+        values, charge = await run.execute(graph, research_only=True)
     except Exception:
         logger.exception("Research failed")
         raise HTTPException(502, "Research failed. You were not charged.") from None

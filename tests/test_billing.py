@@ -34,8 +34,10 @@ class Graph:
     def __init__(self):
         self.threads = {}
         self.input_tokens = 120_000  # $0.12 Haiku input, $0.36 retail
+        self.research_only = []
 
     async def astream(self, payload, config, stream_mode):
+        self.research_only.append(payload["research_only"])
         key = config["configurable"]["thread_id"]
         history = self.threads.get(key, {}).get("messages", [])
         question, = payload["messages"]
@@ -190,6 +192,8 @@ async def test_stream_and_rest_resume_share_one_charge_per_answer_and_keep_usage
     share = (await client.post("/share", json={"thread_id": thread})).json()["share_id"]
     public = (await client.get(f"/share/{share}/state")).json()["values"]["messages"]
     assert public == [{k: v for k, v in msg.items() if k != "usage"} for msg in private]
+    # Web chat may route small talk to a quick reply; agent calls are always researched.
+    assert app.state.graph.research_only == [False, True]
 
 
 class FailingGraph(Graph):
