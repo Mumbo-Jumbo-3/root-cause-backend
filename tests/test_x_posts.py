@@ -44,7 +44,7 @@ def test_fetch_post_uses_long_text_and_canonical_url():
             json={
                 "text": "truncated…",
                 "note_tweet": {"text": "the full long-form post"},
-                "user": {"screen_name": "foundmyfitness"},
+                "user": {"screen_name": "foundmyfitness", "id_str": "987654321012345678"},
             },
         )
 
@@ -55,6 +55,7 @@ def test_fetch_post_uses_long_text_and_canonical_url():
         url="https://x.com/foundmyfitness/status/111",
         handle="foundmyfitness",
         text="the full long-form post",
+        x_user_id="987654321012345678",
     )
 
 
@@ -110,7 +111,7 @@ def _finding(claim, urls=None):
 
 
 POSTS = [
-    Post("https://x.com/a/status/1", "a", "Sleep loss lowers testosterone 10-15%."),
+    Post("https://x.com/a/status/1", "a", "Sleep loss lowers testosterone 10-15%.", "101"),
     Post("https://x.com/b/status/2", "b", "GABA stops cortisol release."),
 ]
 
@@ -141,8 +142,8 @@ def test_attach_posts_gives_findings_their_posts_text():
     fetch.assert_called_once_with(["https://x.com/i/status/1", "https://x.com/i/status/2"])
     assert result[0]["source_urls"] == ["https://x.com/a/status/1"]
     assert result[0]["matched"] is True
-    assert result[0]["posts"] == [{"handle": "a", "text": POSTS[0].text}]
-    assert result[1] == {**findings[1], "posts": [{"handle": "b", "text": POSTS[1].text}]}
+    assert result[0]["posts"] == [{"handle": "a", "text": POSTS[0].text, "url": POSTS[0].url, "x_user_id": "101"}]
+    assert result[1] == {**findings[1], "posts": [{"handle": "b", "text": POSTS[1].text, "url": POSTS[1].url, "x_user_id": None}]}
     assert result[2] == findings[2]
 
 
@@ -154,7 +155,7 @@ def test_attach_posts_keeps_grok_linked_posts_when_matching_fails():
     ):
         result = attach_posts(findings, ["https://x.com/i/status/1"], SETTINGS)
 
-    assert result[0]["posts"] == [{"handle": "b", "text": POSTS[1].text}]
+    assert result[0]["posts"] == [{"handle": "b", "text": POSTS[1].text, "url": POSTS[1].url, "x_user_id": None}]
     assert result[1] == findings[1]
 
 
@@ -192,3 +193,24 @@ def test_attach_posts_gives_up_after_its_time_budget():
 
     assert result == findings
     assert elapsed < 1
+
+
+def test_same_text_by_different_status_ids_survives_fetch(monkeypatch):
+    from health_agent.x_posts import fetch_posts
+
+    def send(self, request, **kwargs):
+        status = request.url.params["id"]
+        return httpx.Response(200, json={
+            "text": "same", "user": {"screen_name": "a" + status, "id_str": status},
+        })
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    result = fetch_posts(["https://x.com/i/status/1", "https://x.com/i/status/2"])
+    assert [p.x_user_id for p in result] == ["1", "2"]
+
+
+def test_fetch_post_drops_author_ids_no_linked_x_account_can_claim():
+    for id_str in ("0", "0123", "１２３", "12a"):
+        response = httpx.Response(200, json={"text": "post", "user": {"screen_name": "a", "id_str": id_str}})
+        with httpx.Client(transport=httpx.MockTransport(lambda r: response)) as client:
+            assert fetch_post(client, "https://x.com/i/status/1").x_user_id is None

@@ -11,14 +11,16 @@ flagged as `matched` so the UI doesn't present them as Grok's own citations.
 import logging
 import math
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from contextvars import copy_context
+from dataclasses import asdict, dataclass
+from time import monotonic
 
 import httpx
 from langchain_core.documents import Document
 
 from health_agent.config import Settings
 from health_agent.rag.retriever import rerank_documents
-from health_agent.trace import tweet_status_id
+from health_agent.trace import X_USER_ID_RE, tweet_status_id
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +30,7 @@ MAX_WORKERS = 8
 # Reranks share Voyage's rate limit with RAG; up to three search steps match at once.
 RERANK_WORKERS = 3
 # Fetching and matching sit on the chat's critical path (enriched RAG waits for
-# trusted search), so they get one fixed budget; past it, findings go out without posts.
+# trusted search). Stop starting work at the deadline and drain billed reranks.
 POSTS_BUDGET_S = 5.0
 # Long-form posts run to 25k characters; the opening carries the point.
 MAX_POST_CHARS = 2000
@@ -47,6 +49,7 @@ class Post:
     url: str
     handle: str
     text: str
+    x_user_id: str | None = None
 
 
 def _js_radix_string(value: float, radix: int = 36) -> str:
@@ -121,7 +124,11 @@ def fetch_post(client: httpx.Client, url: str) -> Post | None:
         text = f"Replying to @{_tweet_handle(parent)}: {_tweet_text(parent)}\n\n{text}"
     if _tweet_text(quoted):
         text = f"{text}\n\nQuoting @{_tweet_handle(quoted)}: {_tweet_text(quoted)}"
+    user_id = (data.get("user") or {}).get("id_str")
+    if not isinstance(user_id, str) or not X_USER_ID_RE.fullmatch(user_id):
+        user_id = None
     return Post(
+        x_user_id=user_id,
         url=f"https://x.com/{handle}/status/{status_id}",
         handle=handle,
         text=text[:MAX_POST_CHARS],
@@ -137,21 +144,11 @@ def _tweet_handle(tweet: dict) -> str:
 
 
 def fetch_posts(urls: list[str]) -> list[Post]:
-    """Fetch posts in parallel, dropping failures and reposts of identical text."""
+    """Status IDs are already deduplicated. Different authors can post identical text."""
     with httpx.Client(timeout=FETCH_TIMEOUT_S) as client:
         with ThreadPoolExecutor(MAX_WORKERS) as pool:
             fetched = list(pool.map(lambda url: fetch_post(client, url), urls))
-    posts: list[Post] = []
-    seen_text: set[str] = set()
-    for post in fetched:
-        if post is None:
-            continue
-        key = " ".join(post.text.split()).lower()
-        if key in seen_text:
-            continue
-        seen_text.add(key)
-        posts.append(post)
-    return posts
+    return [post for post in fetched if post is not None]
 
 
 def select_matches(scores: list[tuple[int, float]]) -> list[int]:
@@ -164,7 +161,7 @@ def _rank_posts(claim: str, posts: list[Post], settings: Settings) -> list[tuple
         Document(page_content=post.text, metadata={"post_index": index})
         for index, post in enumerate(posts)
     ]
-    ranked = rerank_documents(claim, documents, settings)
+    ranked = rerank_documents(claim, documents, settings, post_matching=True)
     return [(doc.metadata["post_index"], doc.metadata["relevance_score"]) for doc in ranked]
 
 
@@ -174,8 +171,8 @@ def attach_posts(
     """Give each finding `posts`: the handle and text of the posts it rests on.
 
     Findings without source URLs first get the read posts whose text supports them.
-    Never raises and never takes longer than POSTS_BUDGET_S: if posts can't be fetched
-    in time, findings come back unchanged.
+    If the public fetch stalls, return unchanged. If a billable rerank has
+    already started, wait for its usage before returning the node update.
     """
     urls: dict[str, str] = {}
     for url in [*post_urls, *(u for f in findings for u in f.get("source_urls", []))]:  # type: ignore[union-attr]
@@ -183,12 +180,14 @@ def attach_posts(
             urls.setdefault(status_id, url)
     if not findings or not urls:
         return findings
+    deadline = monotonic() + POSTS_BUDGET_S
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="x-posts")
-    future = executor.submit(_attach_posts, findings, list(urls.values()), settings)
-    # Don't wait on exit: work past the budget finishes in the background and is dropped.
+    future = executor.submit(fetch_posts, list(urls.values()))
+    # A late syndication response must never start a billed Voyage request.
     executor.shutdown(wait=False)
     try:
-        return future.result(timeout=POSTS_BUDGET_S)
+        posts = future.result(timeout=POSTS_BUDGET_S)
+        return _attach_posts(findings, posts, settings, deadline)
     except TimeoutError:
         logger.warning(
             "Fetching X posts took over %.0fs; findings go out without posts", POSTS_BUDGET_S
@@ -199,14 +198,13 @@ def attach_posts(
 
 
 def _attach_posts(
-    findings: list[dict[str, object]], urls: list[str], settings: Settings
+    findings: list[dict[str, object]], posts: list[Post], settings: Settings, deadline: float
 ) -> list[dict[str, object]]:
-    posts = fetch_posts(urls)
     if not posts:
         return findings
     by_id = {tweet_status_id(post.url): post for post in posts}
     attached: list[dict[str, object]] = []
-    for finding in _match_posts(findings, posts, settings):
+    for finding in _match_posts(findings, posts, settings, deadline):
         sources = [
             by_id[status_id]
             for url in finding.get("source_urls", [])  # type: ignore[union-attr]
@@ -215,26 +213,32 @@ def _attach_posts(
         if sources:
             finding = {
                 **finding,
-                "posts": [{"handle": post.handle, "text": post.text} for post in sources],
+                "posts": [asdict(post) for post in sources],
             }
         attached.append(finding)
     return attached
 
 
 def _match_posts(
-    findings: list[dict[str, object]], posts: list[Post], settings: Settings
+    findings: list[dict[str, object]], posts: list[Post], settings: Settings, deadline: float
 ) -> list[dict[str, object]]:
     """Give findings without source URLs the posts whose text supports them."""
     pending = [i for i, finding in enumerate(findings) if not finding.get("source_urls")]
     if not pending:
         return findings
+
+    def rank(i):
+        if monotonic() >= deadline:
+            return []
+        return _rank_posts(str(findings[i]["claim"]), posts, settings)
+
     try:
         with ThreadPoolExecutor(min(len(pending), RERANK_WORKERS)) as pool:
-            rankings = list(
-                pool.map(
-                    lambda i: _rank_posts(str(findings[i]["claim"]), posts, settings), pending
-                )
-            )
+            futures = [
+                pool.submit(copy_context().run, rank, i)
+                for i in pending
+            ]
+            rankings = [future.result() for future in futures]
     except Exception:
         logger.exception("Matching X posts to findings failed; leaving them unlinked")
         return findings

@@ -1,0 +1,75 @@
+from health_agent.attribution import citation_weights
+
+
+def cited(text, *indices):
+    return {"type": "text", "text": text, "citations": [
+        {"type": "char_location", "document_index": index} for index in indices
+    ]}
+
+
+def test_weight_is_split_between_distinct_eligible_documents_before_combining_by_id():
+    sources = [
+        {"title": "Unmapped archive"},
+        {"x_user_id": "11", "handle": "one"},
+        {"x_user_id": "22", "handle": "two"},
+        {"x_user_id": "11", "handle": "one"},
+    ]
+    blocks = [
+        cited("🍏 abc", 0, 1, 1, 2, 3), cited("Hi", 2, -1, 99), cited("ignore", 0),
+        cited("", 1), cited("uncited"),
+    ]
+    assert citation_weights(blocks, sources) == [
+        {"x_user_id": "11", "handle": "one", "weight_chars": "10/3"},
+        {"x_user_id": "22", "handle": "two", "weight_chars": "11/3"},
+    ]
+    assert citation_weights([cited("archive", 0)], sources) == []
+    assert citation_weights("no blocks", sources) == []
+
+
+def test_shares_conserve_odd_pools_use_remainders_and_break_ties_by_id():
+    from health_agent.attribution import allocate_shares
+
+    weights = [
+        {"x_user_id": "11", "handle": "one", "weight_chars": "10/3"},
+        {"x_user_id": "22", "handle": "two", "weight_chars": "11/3"},
+    ]
+    assert allocate_shares(weights, 23) == [
+        {**weights[0], "amount_micro_usd": 5, "share_bps": 4762},
+        {**weights[1], "amount_micro_usd": 6, "share_bps": 5238},
+    ]
+    tied = [{**w, "weight_chars": 1} for w in weights]
+    assert allocate_shares(tied[::-1], 2) == [
+        {**tied[0], "amount_micro_usd": 1, "share_bps": 5000},
+        {**tied[1], "amount_micro_usd": 0, "share_bps": 5000},
+    ]
+    assert all(row["amount_micro_usd"] == 0 for row in allocate_shares(weights, 0))
+    assert allocate_shares([], 1_000_000) == []
+    assert allocate_shares([{**weights[0], "weight_chars": 0}], 1_000_000) == []
+
+
+def test_post_documents_are_unique_across_channels_and_only_verified_sources_earn():
+    from langchain_core.documents import Document
+    from health_agent.trace import synthesis_documents
+
+    post = {"handle": "one", "text": "first", "url": "https://x.com/one/status/1", "x_user_id": "11"}
+    other = {"handle": "two", "text": "second", "url": "https://x.com/two/status/2", "x_user_id": "22"}
+    missing = {"source_urls": ["https://x.com/one/status/3"], "claim": "no post", "relevance": "why"}
+    docs = synthesis_documents(
+        [Document(page_content="archive", metadata={"author": "Grimhood", "title": "Guide"})],
+        [
+            ("Trusted", "x-trusted", [{"claim": "a", "posts": [post, other]}]),
+            ("Broad", "x-broad", [
+                {"claim": "b", "posts": [{**post, "url": "https://x.com/i/status/1"}]},
+                missing,
+            ]),
+        ],
+    )
+    assert [doc.document["source"]["data"] for doc in docs] == [
+        "archive", "@one: first", "@two: second", "no post",
+    ]
+    assert [doc.evidence_id for doc in docs][1:] == ["x-trusted-1", "x-trusted-1", "x-broad-2"]
+    assert citation_weights([cited("123456", 0, 1, 2, 3)], [d.source for d in docs]) == [
+        {"x_user_id": "11", "handle": "one", "weight_chars": 2},
+        {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},
+        {"x_user_id": "22", "handle": "two", "weight_chars": 2},
+    ]

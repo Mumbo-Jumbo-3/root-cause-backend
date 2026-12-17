@@ -1,0 +1,90 @@
+from decimal import Decimal
+
+from health_agent.config import Settings
+from health_agent.pricing import price_usage, unpriced_models
+
+
+def test_price_claude_subtracts_cache_reads_and_both_write_ttls_from_normalized_input():
+    records = [
+        # Haiku: 10 base + 1 hit + 5 writes + 15 output = 31
+        {"provider": "anthropic", "model": "claude-haiku-4-5-20251001", "usage": {
+            "input_tokens": 24, "output_tokens": 3,
+            "input_token_details": {"cache_read": 10, "cache_creation": 4},
+        }},
+        # Sonnet: 30 base + 3 hits + 15 short + 12 long + 15 output = 75
+        {"provider": "anthropic", "model": "claude-sonnet-4-6", "usage": {
+            "input_tokens": 26, "output_tokens": 1,
+            "input_token_details": {
+                "cache_read": 10, "cache_creation": 0,
+                "ephemeral_5m_input_tokens": 4, "ephemeral_1h_input_tokens": 2,
+            },
+        }},
+    ]
+    assert price_usage(records) == {
+        "pricing_version": "2026-12-15",
+        "upstream_cost_micro_usd": 106,
+        "user_charge_micro_usd": 318,
+    }
+
+
+def test_round_once_after_combining_voyage_with_exact_xai_cost_including_tools():
+    records = [
+        {"provider": "xai", "model": "grok-4.3", "usage": {
+            "cost_in_usd_ticks": 50_001_600,
+            "server_side_tool_usage_details": {"x_posts_fetched": 1},
+        }},
+        {"provider": "voyage", "model": "voyage-4-large", "usage": {"total_tokens": 2}},
+        {"provider": "voyage", "model": "rerank-2.5", "usage": {"total_tokens": 2}},
+    ]
+    # 5000.16 + 0.24 + 0.10 = 5000.50
+    assert price_usage(records, Decimal("2.5")) == {
+        "pricing_version": "2026-12-15",
+        "upstream_cost_micro_usd": 5001,
+        "user_charge_micro_usd": 12503,
+    }
+
+
+def test_xai_without_ticks_uses_billable_items_then_calls_then_one_search_per_branch():
+    def cost(tool_usage, inputs=18):
+        record = {"provider": "xai", "model": "grok-4.3", "usage": {
+            "input_tokens": inputs, "input_tokens_details": {"cached_tokens": 10},
+            "output_tokens": 5, "output_tokens_details": {"reasoning_tokens": 3},
+            "server_side_tool_usage_details": tool_usage,
+        }}
+        return price_usage([record])["upstream_cost_micro_usd"]
+
+    # 10 uncached + 10 cached + 5 output, including reasoning = 24.50
+    assert cost({"x_search_calls": 4, "x_posts_fetched": 3, "x_users_fetched": 1}) == 25_025
+    assert cost({"x_search_calls": 4, "x_posts_fetched": 0, "x_users_fetched": 0}) == 25
+    assert cost({"x_search_calls": 2}) == 10_025
+    assert cost(None) == 5_025
+    assert cost({"x_search_calls": 0}, inputs=200_000) == 500_004
+
+
+def test_xai_null_usage_fields_count_as_missing():
+    def cost(tool_usage):
+        record = {"provider": "xai", "model": "grok-4.3", "usage": {
+            "cost_in_usd_ticks": None, "input_tokens": None,
+            "input_tokens_details": {"cached_tokens": None}, "output_tokens": None,
+            "server_side_tool_usage_details": tool_usage,
+        }}
+        return price_usage([record])["upstream_cost_micro_usd"]
+
+    assert cost({"x_posts_fetched": 2, "x_users_fetched": None}) == 10_000
+    assert cost({"x_posts_fetched": None, "x_users_fetched": None, "x_search_calls": None}) == 5_000
+
+
+def test_invalid_money_inputs_cannot_generate_negative_charges():
+    import pytest
+
+    record = {"provider": "xai", "model": "grok-4.3", "usage": {"cost_in_usd_ticks": 1_000_000}}
+    with pytest.raises(ValueError):
+        price_usage([record], Decimal("-1"))
+    with pytest.raises(ValueError):
+        price_usage([record, {**record, "usage": {"cost_in_usd_ticks": -1}}])
+
+
+def test_every_default_model_is_priced_and_an_unpriced_one_is_named():
+    assert unpriced_models(Settings()) == []
+    settings = Settings(anthropic_synthesis_model="claude-opus-9", embedding_model="voyage-9")
+    assert unpriced_models(settings) == ["claude-opus-9", "voyage-9"]

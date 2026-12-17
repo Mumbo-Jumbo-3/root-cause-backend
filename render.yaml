@@ -22,6 +22,10 @@ services:
         value: health-agent
       - key: LANGSMITH_ENDPOINT
         value: https://api.smith.langchain.com
+      - key: PUBLIC_BACKEND_URL
+        value: https://root-cause-backend.onrender.com
+      - key: FRONTEND_URL
+        value: https://rootcausehealth.xyz
       # Secrets: entered in the dashboard when the Blueprint is first applied.
       - key: ANTHROPIC_API_KEY
         sync: false
@@ -33,11 +37,22 @@ services:
         sync: false
       - key: DATABASE_URL_UNPOOLED
         sync: false
-      - key: CLERK_SECRET_KEY
+      - key: PRIVY_APP_SECRET
         sync: false
-      - key: CLERK_PUBLISHABLE_KEY
+      - key: PRIVY_APP_ID
         sync: false
-      - key: BACKEND_WEBHOOK_SECRET
+      - key: PRIVY_VERIFICATION_KEY
         sync: false
       - key: LANGSMITH_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      # Base58 Solana keypair of the payout treasury. Leave unset to keep USDC withdrawals off.
+      - key: SOLANA_TREASURY_SECRET
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: TREASURY_ALERT_WEBHOOK_URL
         sync: false

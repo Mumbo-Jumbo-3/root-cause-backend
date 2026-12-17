@@ -116,6 +116,44 @@ uv run uvicorn health_agent.server:app --port 2024
 uv run pytest
 ```
 
+Set `TEST_DATABASE_URL` to a dedicated Postgres instance with pgvector installed and a role allowed to create databases. The integration tests create and drop a database per test and skip when the variable is unset. They never fall back to `DATABASE_URL`.
+
+### Privy and account migration
+
+Set `PRIVY_APP_ID` to the frontend's Privy app ID and keep `PRIVY_APP_SECRET` on the server. Copy the verification key from Privy Dashboard > Configuration > App settings into `PRIVY_VERIFICATION_KEY`. In User management > Authentication > Advanced, turn on **Return user data in an identity token**. Use a bearer [access token](https://docs.privy.io/authentication/user-authentication/access-tokens) for private endpoints. The backend verifies it offline against the verification key and finds the user by DID, with no call to Privy. The frontend also sends the [identity token](https://docs.privy.io/user-management/users/identity-tokens) in a `privy-id-token` header. The backend reads linked accounts from it on first login, to recover a legacy account by verified email, and on creator routes. Creator conversions and withdrawals instead [look up the user](https://docs.privy.io/api-reference/users/get) live, so unlinking X ends the right to move its earnings at once. Privy rate-limits that lookup, so nothing else uses it. A user's numeric X subject establishes creator ownership. Public share links, featured articles and nutrients remain readable without signing in.
+
+Back up the database and drain old backend traffic before applying `20261215_01`. This migration replaces the owner key in place and requires a backup restore to roll back. Disable the retired Clerk webhook relay and remove its secrets. Check that legacy users have accurate email addresses before the cutover. On first authenticated access, a unique verified email can recover an unclaimed legacy account. Review rows with `ambiguous_legacy_email` manually: those users receive HTTP 409 until resolved. An email already recovered by another Privy user never blocks sign-in; the newcomer gets a fresh account. Legacy users without a matching address retain their history under their original internal account and need manual verification to recover it. First access also grants $1 in promotional credits once per account.
+
+### Credits and Stripe
+
+Every research run, whether from the web stream, `POST /v1/ask` or MCP, goes through [`runs.py`](src/health_agent/runs.py). Before any graph work it checks that the user owns the thread, that promo plus paid credit is at least `MINIMUM_BALANCE_MICRO_USD` (HTTP 402 otherwise) and that no other run of theirs is live (HTTP 409). A slot older than `RUN_LOCK_TTL_SECONDS` is treated as abandoned. A run is charged only when synthesis produced an answer. Errors and fallback answers cost nothing. [`billing.py`](src/health_agent/billing.py) prices the metered usage at `BILLING_MULTIPLIER` times upstream cost and settles in one transaction. Promo credit pays first. Paid credit may fall at most $0.05 below zero and Root Cause absorbs anything beyond that. Half of the paid credit that existed before the run goes to cited creators. Promo spend, debt and absorbed cost earn no share. The next top-up repays any debt.
+
+Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and `FRONTEND_URL` for return links. In Stripe, send `checkout.session.completed` and `checkout.session.async_payment_succeeded` to `POST /webhooks/stripe`. Credit is granted only for signed, paid USD sessions whose pack, amount and user match the session the backend created. Each event and each session is applied once.
+
+Locally, use a sandbox key (`rk_test_...`, Checkout Sessions write only) and let the [Stripe CLI](https://docs.stripe.com/stripe-cli) deliver webhooks. A sandbox endpoint in the dashboard would need a public URL. After `stripe login`, `stripe listen --print-secret` prints a signing secret that stays the same for this machine and account. Put it in `.env` as `STRIPE_WEBHOOK_SECRET` once. While developing, keep this running next to the server:
+
+```bash
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to localhost:2024/webhooks/stripe
+```
+
+Test with a real sandbox checkout from the app and card `4242 4242 4242 4242`. Events from `stripe trigger` lack the user and pack metadata the backend puts on its sessions, so they exercise signature checks only. Events that happen while the listener is off are not delivered later. Replay one with `stripe events resend <evt_id>` while it runs.
+
+### Agents: MCP, REST and the skill
+
+External agents reach the same research run as the web chat. `POST /mcp` is a stateless [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) MCP server with two tools, `ask_root_cause` and `get_balance`. `POST /v1/ask` and `GET /v1/balance` are the REST equivalents. `GET /skill.md` serves a downloadable Agent Skill for hosts without MCP.
+
+Agents authenticate with a personal API key (`rc_live_...`, created at `/connect`, stored only as a SHA-256 hash) or an OAuth 2.1 access token. MCP hosts discover OAuth from the `WWW-Authenticate` challenge, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, register at `/oauth/register` and use authorization code with S256 PKCE. `/oauth/authorize` sends the user to the frontend consent page, which requires Privy. Access tokens last 15 minutes. Refresh tokens rotate, and reusing one revokes the grant. Scopes are `ask` and `balance`. Key and grant management, billing and payouts accept only Privy sessions.
+
+Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts.
+
+### Creator earnings and payouts
+
+`GET /v1/creators` and `GET /v1/creators/{handle}` are public. They show handles, earnings, unclaimed balances and the count of paid answers that earned a share, and never questions, wallets or payouts. Creators manage earnings at `/v1/creator/*` with a Privy session whose current, verified X link matches the account. They can convert any amount to paid credit at once, or withdraw $10 or more as USDC on Solana once it is `CREATOR_EARNINGS_HOLD_DAYS` (default 60) old. Card payments can be disputed for months and USDC cannot be recalled, so newer earnings can only become credit. Each request needs a UUID `Idempotency-Key`, reused on retry.
+
+[`creators.py`](src/health_agent/creators.py) moves a withdrawal out of the claimable balance into a pending payout under the creator lock. [`solana.py`](src/health_agent/solana.py) then signs a USDC `TransferChecked` from the treasury, preceded by an idempotent create of the recipient's token account, which the treasury pays for. A memo names the payout. The signed bytes and signature are stored before broadcast. After that, only the chain decides the outcome. A finalized transaction confirms the payout. A transaction that failed on chain, or whose blockhash expired unseen, refunds it once. Anything uncertain is rebroadcast with the same bytes and never re-signed. A background task does this every `PAYOUT_RECONCILE_SECONDS`, and `health-agent reconcile-payouts` does it on demand.
+
+Set `SOLANA_TREASURY_SECRET` (a base58 keypair) and a dedicated `SOLANA_RPC_URL`. Without the secret, withdrawals return 503 and conversion still works. Fund the treasury with USDC and SOL. After every payout and every `TREASURY_CHECK_SECONDS`, the backend compares treasury USDC with claimable plus in-flight payouts and alerts, by log and `TREASURY_ALERT_WEBHOOK_URL`, when coverage falls under `TREASURY_RESERVE_BUFFER_BPS` (12000 is 120%) or SOL under `TREASURY_MIN_SOL_LAMPORTS`. No per-withdrawal or daily cap applies, so keep the treasury balance near expected demand.
+
 ## Deploying
 
 Production runs on [Render](https://render.com) with Postgres on [Neon](https://neon.com). [`render.yaml`](render.yaml) is a Blueprint for one Docker web service built from the [`Dockerfile`](Dockerfile), in Render's Ohio region next to Neon's `us-east-2`. Every push to `main` deploys. Before the new instance takes traffic, Render runs `health-agent predeploy` (`alembic upgrade head`, then `health-agent ingest`) as the pre-deploy step, so a migration lands before the code that needs it and never runs twice at once, and the RAG index matches the deployed `resources/`. Render health-checks `/ok`. On a deploy, the old instance gets up to 120 seconds to finish in-flight chats before it is stopped.
@@ -144,7 +182,11 @@ To reuse the copy script, restore into an empty database before the container fi
 | ---- | ------------ |
 | [`src/health_agent/graph.py`](src/health_agent/graph.py) | The LangGraph: nodes, prompts, routing |
 | [`src/health_agent/rag/`](src/health_agent/rag) | Ingest, hybrid retrieval, RRF, rerank, evals |
-| [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: streaming runs, threads, sharing, Clerk auth |
+| [`src/health_agent/server.py`](src/health_agent/server.py) | FastAPI server: threads, sharing, Privy auth |
+| [`src/health_agent/runs.py`](src/health_agent/runs.py) | Shared research run: gate, stream, settle (`/runs/stream`, `/v1/ask`) |
+| [`src/health_agent/billing.py`](src/health_agent/billing.py) | Balances, settlement, ledger, Stripe checkout and webhook |
+| [`src/health_agent/creators.py`](src/health_agent/creators.py), [`solana.py`](src/health_agent/solana.py) | Creator pages, conversion, USDC payouts, reconciliation, reserves |
+| [`src/health_agent/agent_auth.py`](src/health_agent/agent_auth.py), [`oauth.py`](src/health_agent/oauth.py), [`mcp_server.py`](src/health_agent/mcp_server.py) | API keys, OAuth 2.1, MCP tools and `/skill.md` |
 | [`resources/`](resources) | The curated archive the RAG indexes |
 | [`render.yaml`](render.yaml) | Render Blueprint for the production service |
 | [`alembic/`](alembic) | Database migrations |

@@ -1,12 +1,39 @@
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    model_config = {}
+    # A blank env var (e.g. an unset Render secret) keeps the default rather than "".
+    model_config = {"env_ignore_empty": True}
 
+    public_backend_url: str = "https://root-cause-backend.onrender.com"
+    privy_app_id: str = ""
+    privy_app_secret: str = ""
+    # PEM public key from Privy Dashboard > Configuration > App settings.
+    privy_verification_key: str = ""
+    frontend_url: str = "https://rootcausehealth.xyz"
+    billing_multiplier: Decimal = Field(default=Decimal("3"), ge=0)
+    minimum_balance_micro_usd: int = Field(default=250_000, ge=0)
+    # A run lock older than this is treated as abandoned by a crashed process.
+    run_lock_ttl_seconds: int = Field(default=900, gt=0)
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    # Creator payouts. The treasury secret is a base58 Solana keypair.
+    solana_rpc_url: str = "https://api.mainnet-beta.solana.com"
+    solana_treasury_secret: str = ""
+    solana_priority_micro_lamports: int = Field(default=0, ge=0)
+    usdc_mint: str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    treasury_reserve_buffer_bps: int = Field(default=12_000, ge=0)
+    treasury_min_sol_lamports: int = Field(default=500_000_000, ge=0)
+    treasury_alert_webhook_url: str = ""
+    # Earnings wait this long before USDC withdrawal, so card disputes can surface first.
+    creator_earnings_hold_days: int = Field(default=60, ge=0)
+    payout_reconcile_seconds: int = Field(default=30, gt=0)
+    treasury_check_seconds: int = Field(default=900, gt=0)
     voyage_api_key: str = ""
     anthropic_api_key: str = ""
     xai_api_key: str = ""
