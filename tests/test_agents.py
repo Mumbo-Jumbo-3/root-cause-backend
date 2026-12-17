@@ -1,3 +1,4 @@
+import json
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
@@ -249,7 +250,11 @@ def mcp_call(client, headers, name, **arguments):
         **headers, "Accept": "application/json, text/event-stream"})
     assert response.status_code == 200, response.text
     result = response.json()["result"]
-    return result.get("isError", False), result["content"][0]["text"]
+    if result.get("isError"):
+        return True, result["content"][0]["text"]
+    # The JSON text copy must match the structured fields.
+    assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
+    return False, result["structuredContent"]
 
 
 def test_agents_research_and_check_balance_through_mcp_and_rest(
@@ -275,6 +280,8 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         assert listed["ask_root_cause"]["title"] == "Ask Root Cause"
         assert listed["ask_root_cause"]["annotations"]["destructiveHint"] is False
         assert listed["get_balance"]["annotations"]["readOnlyHint"] is True
+        assert {"answer", "sources", "conversation_id", "usage"} <= set(
+            listed["ask_root_cause"]["outputSchema"]["properties"])
         hello = client.post("/mcp", headers={**bearer(key), "Accept": "application/json, text/event-stream"},
                             json={"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {
                                 "protocolVersion": "2025-06-18", "capabilities": {},
@@ -284,15 +291,20 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         assert failed
 
         failed, balance = mcp_call(client, bearer(key), "get_balance")
-        assert not failed and "Total $1.000000" in balance and "https://web.example/billing" in balance
+        assert not failed and balance == {
+            "total_usd": "1.00", "paid_usd": "0.00", "promotional_usd": "1.00",
+            "low_balance": False, "billing_url": "https://web.example/billing"}
 
         failed, answer = mcp_call(client, bearer(key), "ask_root_cause", question="Zinc?")
         assert not failed
-        assert answer.startswith("Zinc.\n\nSources:\n1. Zinc guide")
-        assert "cost $0.360000, creator share $0.000000, remaining balance $0.640000" in answer
-        assert "Research trace" not in answer
-        assert "Low balance: $0.64 left" in answer and "https://web.example/billing" in answer
-        conversation = answer.split("conversation_id: ")[1].split("\n")[0]
+        conversation = answer["conversation_id"]
+        assert answer == {
+            "answer": "Zinc.", "sources": [{"title": "Zinc guide"}],
+            "conversation_id": conversation,
+            "usage": {"cost_usd": "0.36", "creator_share_usd": "0.00",
+                      "remaining_balance_usd": "0.64", "low_balance": True,
+                      "billing_url": "https://web.example/billing"},
+        }
 
         rest = client.post("/v1/ask", headers=bearer(key), json={
             "question": "Why?", "conversation_id": conversation, "include_trace": True})
@@ -326,6 +338,17 @@ def test_rest_enforces_oauth_scopes(client, privy):
     assert client.get("/v1/balance", headers=bearer("rc_live_unknown")).status_code == 401
     # Management stays Privy-only.
     assert client.get("/v1/billing/ledger", headers=token).status_code == 401
+
+
+def test_x_sources_drop_their_channel_label():
+    from health_agent.mcp_server import public_source
+
+    post = {"title": "Trusted X accounts — @river", "handle": "river",
+            "url": "https://x.com/river/status/1"}
+    assert public_source(post).model_dump(exclude_none=True) == {
+        "handle": "river", "url": "https://x.com/river/status/1"}
+    book = {"title": "Magnesium — Grimhood", "handle": "grimhood"}
+    assert public_source(book).model_dump(exclude_none=True) == book
 
 
 def test_mcp_tools_hide_unexpected_error_text():
