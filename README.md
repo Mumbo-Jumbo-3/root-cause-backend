@@ -27,9 +27,10 @@ graph TD;
 	claude_synthesize(claude_synthesize)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> classify_womens_health;
-	classify_womens_health --> rag_retrieve_base;
-	classify_womens_health --> trusted_grok_search;
-	classify_womens_health --> womens_health_grok_search;
+	classify_womens_health -. conversational .-> claude_synthesize;
+	classify_womens_health -. research .-> rag_retrieve_base;
+	classify_womens_health -. research .-> trusted_grok_search;
+	classify_womens_health -. research .-> womens_health_grok_search;
 	rag_merge --> sufficiency_gate;
 	rag_retrieve_base --> rag_merge;
 	rag_retrieve_enrich --> rag_merge;
@@ -48,20 +49,20 @@ The diagram comes from the compiled graph (only the edge labels were added by ha
 ANTHROPIC_API_KEY=x XAI_API_KEY=x uv run python -c "from health_agent.config import Settings; from health_agent.graph import build_graph; print(build_graph(Settings()).get_graph().draw_mermaid())"
 ```
 
-- **Follow-ups.** Research only sees one question, so a Haiku call first rewrites a follow-up to stand alone, using the last few turns: "what dose?" after a question about magnesium for sleep becomes a question about magnesium dosing for sleep. Every search, the reranker and the judge use that question. The answer still responds to the user's own words, with the whole conversation in view. A first message is researched as written, and if the call fails the follow-up is too.
-- **Fan-out.** The same Haiku call flags women's-health questions. Base RAG, trusted X search and women's-health X search then run in parallel. The women's-health search is skipped for other questions.
-- **Enrichment.** Besides its findings, trusted X search returns rewritten queries. Those queries run a second RAG pass, which pulls in archive material the user's wording would have missed.
-- **Merge.** The base and enriched results are combined with reciprocal rank fusion, then reranked against the original question.
-- **Gate.** A Claude judge reads the evidence and decides whether it is enough. If not, unrestricted X search runs before synthesis.
-- **Synthesis.** Claude Sonnet writes one integrated answer, ranking evidence by source and noting any channel that came back empty or failed. Each archive chunk and X finding goes in as a citable document, so the answer carries native Claude citations back to the exact passage.
+- **Follow-ups and routing.** Research only sees one question, so a Claude Haiku 5.5 call first rewrites a follow-up to stand alone, using the last few turns: "what dose?" after a question about magnesium for sleep becomes a question about magnesium dosing for sleep. Every search, the reranker and the judge use that question. The same call classifies each turn as `conversational` or `research`: pure greetings, thanks, small talk, or explicit reformatting/summarization follow-ups ("turn that into a checklist") skip all search, RAG and judging and go straight to Haiku 5.5 with no research trace or creator share. Any health question or follow-up (and any classifier error) fails safe to `research`.
+- **Fan-out.** The classifier also flags women's-health questions. Base RAG, trusted X search (`grok-4.3`, `low` effort) and women's-health X search then run in parallel. The women's-health search is skipped for other questions.
+- **Enrichment.** Besides its findings, trusted X search returns rewritten queries. Those queries run a second RAG pass (with batched Voyage embeddings and bounded parallel Postgres queries over an HNSW cosine index), which pulls in archive material the user's wording would have missed.
+- **Merge.** The base and enriched results are combined with reciprocal rank fusion, reranked against the original question with Voyage `rerank-2.5`, and source-diversity packed (top 12 chunks, at most 5 per source before overflow backfill).
+- **Gate.** If every consulted branch succeeded and reranked evidence is already strong (at least 6 archive chunks, 3+ scoring ≥ 0.65, 2+ trusted X findings, and women's-health findings when flagged), the gate fast-passes without an LLM call. Otherwise a Claude Sonnet 5 judge reads the evidence and decides whether it is enough. If not, unrestricted X search (`grok-4.3`, `medium` effort) runs before synthesis.
+- **Synthesis.** Claude Sonnet 5.5 (with `thinking: between_tools` so responses stream immediately without pre-response thinking latency) writes one integrated answer using up to the last 8 prior messages for context, ranking evidence by source and noting any channel that came back empty or failed. Each archive chunk and X finding goes in as a citable document, so the answer carries native Claude citations back to the exact passage.
 
 Each node reports `started` / `completed` phase events, so the UI can show progress while the answer is being prepared. Completed events carry a `detail` payload (findings, posts read, refined queries, ranked documents, the judge's reason) that the UI shows inside each step. The same events, plus the answer's citations, are saved on the answer message, so reloaded threads and share links show the full research trace.
 
 ## Design decisions
 
-**Why a judge.** Unrestricted X search is the slowest and least trustworthy source, so it should only run when needed. A fixed rule such as "fewer than N chunks" can't tell five on-topic chunks from five tangential ones. A single LLM call over the actual evidence can, and it's cheaper than always running the extra search. The gate fails safe: if an upstream branch errors, or the judge errors or returns bad JSON, it treats the evidence as insufficient. Failures add evidence rather than silently dropping it.
+**Why a judge (plus a guarded fast-pass).** Unrestricted X search is the slowest and least trustworthy source, so it should only run when needed. A fixed chunk-count rule alone can't tell tangential chunks from on-topic ones, so the gate runs a Claude Sonnet 5 judge whenever evidence is borderline or incomplete. It only skips the judge when every consulted channel succeeded (including women's-health when flagged, and both RAG passes without error) *and* the cross-encoder reranker already scored multiple chunks ≥ 0.65 alongside trusted X findings. The gate fails safe: if an upstream branch errors, or the judge errors or returns bad JSON, it treats the evidence as insufficient. Failures add evidence rather than silently dropping it.
 
-**Why fused ranking plus reranking.** These are two separate jobs. Ranking fuses results in two places. Within each query, vector search (60% weight) and Postgres full-text search (40%) are combined with reciprocal rank fusion. Vector search catches paraphrases; full-text search catches exact terms like nutrient names, dosages and compounds, which embeddings often blur together. Across queries, the base and enriched result lists are fused again. Fusion is cheap and casts a wide net (up to 80 candidates), but it scores by rank position, not relevance. A Voyage `rerank-2.5` cross-encoder then scores each candidate against the original question, keeps the top 12, and drops anything below 0.3. Fusion makes sure nothing is missed; the reranker decides what Claude actually reads.
+**Why fused ranking plus reranking.** These are two separate jobs. Ranking fuses results in two places. Within each query, vector search (60% weight, using an HNSW cosine index with `SET LOCAL hnsw.ef_search` and `random_page_cost = 1.1` plus numpy-vectorized MMR) and Postgres full-text search (40%) are combined with reciprocal rank fusion. Vector search catches paraphrases; full-text search catches exact terms like nutrient names, dosages and compounds, which embeddings often blur together. Across queries, the base and enriched result lists are fused again. Fusion is cheap and casts a wide net (up to 80 candidates), but it scores by rank position, not relevance. A Voyage `rerank-2.5` cross-encoder then scores each candidate against the original question, drops anything below 0.3, and packs the top 12 with at most 5 chunks per source before overflow backfill. Fusion makes sure nothing is missed; the reranker decides what Claude actually reads.
 
 **Why the evidence ranking.** The sources aren't equally reliable, and the answer should reflect that rather than averaging them together. The curated archive was hand-picked and is the most stable. Trusted accounts are vetted but newer and less formal. Unrestricted X is a broad, noisy fallback. The synthesis prompt gets these as a numbered list, tells Claude to resolve conflicts in favor of the higher-ranked source and say so, and only lists channels that were actually consulted. Claude never reasons about a source it didn't receive.
 
@@ -88,8 +89,8 @@ What the numbers say:
 
 - **Reranking shrinks the context without losing sources.** It cuts up to 80 candidates to at most 12, and with `legacy` coverage barely moves (0.73 → 0.71).
 - **It also demotes the best match.** MRR drops from 0.84 to 0.64: in 3 of 8 questions, the expected source that base retrieval ranked first lands at rank 2–4. Eight questions with source-level labels can't tell whether that's the reranker's fault or the labels are too narrow, which is what the oracle eval below is for.
-- **Capping chunks per source helps a little** (MRR 0.64 → 0.70). Production doesn't use it yet; it only exists in the eval.
-- **`hybrid_v2` wins on raw retrieval** (coverage 0.92 vs 0.73, at half the latency), **but not after reranking** (0.65 vs 0.71), so there's no case yet for switching the default away from `legacy`.
+- **Source-diversity packing helps both benchmarks when tuned to 5 chunks per source.** On a 2026-12-17 sweep over the production index, `legacy` with `reranker_max_per_source = 5` lifted 8-case coverage (0.77 → 0.83) and 12-case draft oracle sufficiency (0.50 → 0.58) with lower noise (0.40 → 0.39), whereas capping at 3 hurt single-essay claim completeness (0.50 → 0.42). Production uses `reranker_max_per_source = 5`.
+- **`hybrid_v2` wins on raw retrieval** (coverage 0.92 vs 0.73), **but loses after reranking** — dropping 12-case draft oracle sufficiency from 0.50 to 0.25 because removing MMR lets one long essay crowd top RRF slots — so `legacy` remains the default.
 
 ```bash
 uv run health-agent eval-rag --strategy both --mode production-context
