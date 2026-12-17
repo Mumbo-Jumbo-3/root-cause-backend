@@ -272,6 +272,14 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         assert set(listed["ask_root_cause"]["inputSchema"]["properties"]) == {
             "question", "conversation_id", "include_trace"}
         assert listed["ask_root_cause"]["inputSchema"]["properties"]["question"]["maxLength"] == 8000
+        assert listed["ask_root_cause"]["title"] == "Ask Root Cause"
+        assert listed["ask_root_cause"]["annotations"]["destructiveHint"] is False
+        assert listed["get_balance"]["annotations"]["readOnlyHint"] is True
+        hello = client.post("/mcp", headers={**bearer(key), "Accept": "application/json, text/event-stream"},
+                            json={"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {
+                                "protocolVersion": "2025-06-18", "capabilities": {},
+                                "clientInfo": {"name": "test", "version": "1"}}})
+        assert "without asking first" in hello.json()["result"]["instructions"]
         failed, _ = mcp_call(client, bearer(key), "ask_root_cause", question="x" * 8001)
         assert failed
 
@@ -283,6 +291,7 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         assert answer.startswith("Zinc.\n\nSources:\n1. Zinc guide")
         assert "cost $0.360000, creator share $0.000000, remaining balance $0.640000" in answer
         assert "Research trace" not in answer
+        assert "Low balance: $0.64 left" in answer and "https://web.example/billing" in answer
         conversation = answer.split("conversation_id: ")[1].split("\n")[0]
 
         rest = client.post("/v1/ask", headers=bearer(key), json={

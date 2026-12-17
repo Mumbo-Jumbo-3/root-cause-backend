@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     frontend_url: str = "https://rootcausehealth.xyz"
     billing_multiplier: Decimal = Field(default=Decimal("3"), ge=0)
     minimum_balance_micro_usd: int = Field(default=250_000, ge=0)
+    # Below this, agents are told to mention the balance and the billing link.
+    low_balance_micro_usd: int = Field(default=1_000_000, ge=0)
     # A run lock older than this is treated as abandoned by a crashed process.
     run_lock_ttl_seconds: int = Field(default=900, gt=0)
     stripe_secret_key: str = ""
