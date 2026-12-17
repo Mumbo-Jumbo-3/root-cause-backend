@@ -39,6 +39,9 @@ def test_migration_preserves_thread_and_public_share_ownership(isolated_database
     assert shared["thread_id"] == "history"
     assert shared["title"] == "Original"
     assert "user_id" not in shared
+    for missing in ("not-a-uuid", "00000000-0000-0000-0000-000000000000"):
+        assert TestClient(app).get(f"/share/{missing}").status_code == 404
+        assert TestClient(app).get(f"/share/{missing}/state").status_code == 404
 
 
 VERIFIED_AT = ("verified_at", "first_verified_at", "latest_verified_at")

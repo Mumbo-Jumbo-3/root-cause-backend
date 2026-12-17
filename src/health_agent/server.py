@@ -214,18 +214,18 @@ async def search_threads(request: Request, user_id: uuid.UUID = Depends(_user_id
     return JSONResponse(payload)
 
 
-async def _load_thread(thread_id: str, user_id: uuid.UUID) -> Thread:
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
+def _owned_thread(thread_id: str, user_id: uuid.UUID) -> Thread:
+    """The caller's thread. Another user's thread is a 404, so its existence never leaks."""
+    with get_session_factory(get_settings())() as session:
         row = session.get(Thread, thread_id)
-        if row is None or row.user_id != user_id:
-            raise HTTPException(status_code=404, detail="not found")
-        return row
+    if row is None or row.user_id != user_id:
+        raise HTTPException(status_code=404, detail="not found")
+    return row
 
 
 @app.get("/threads/{thread_id}")
 async def get_thread(thread_id: str, user_id: uuid.UUID = Depends(_user_id)) -> JSONResponse:
-    row = await _load_thread(thread_id, user_id)
+    row = _owned_thread(thread_id, user_id)
     return JSONResponse(
         {
             "thread_id": row.thread_id,
@@ -236,22 +236,13 @@ async def get_thread(thread_id: str, user_id: uuid.UUID = Depends(_user_id)) -> 
     )
 
 
-def _owns_thread(thread_id: str, user_id: uuid.UUID) -> bool:
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
-        row = session.get(Thread, thread_id)
-        return row is not None and row.user_id == user_id
-
-
 @app.get("/threads/{thread_id}/state")
 async def get_thread_state(
     request: Request,
     thread_id: str,
     user_id: uuid.UUID = Depends(_user_id),
 ) -> JSONResponse:
-    if not _owns_thread(thread_id, user_id):
-        raise HTTPException(status_code=404, detail="not found")
-
+    _owned_thread(thread_id, user_id)
     graph = request.app.state.graph
     snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
     values = snapshot.values or {}
@@ -283,8 +274,7 @@ async def create_share(request: Request, user_id: uuid.UUID = Depends(_user_id))
     thread_id = (body.get("thread_id") or "").strip()
     if not thread_id:
         raise HTTPException(status_code=400, detail="thread_id required")
-    if not _owns_thread(thread_id, user_id):
-        raise HTTPException(status_code=404, detail="not found")
+    _owned_thread(thread_id, user_id)
 
     title = _truncate(body.get("title") or "", SHARE_TITLE_LIMIT)
     first_message = _truncate(body.get("first_message") or "", SHARE_FIRST_MESSAGE_LIMIT)
@@ -304,43 +294,36 @@ async def create_share(request: Request, user_id: uuid.UUID = Depends(_user_id))
     return JSONResponse({"share_id": share_id})
 
 
-@app.get("/share/{share_id}")
-async def get_share(share_id: str) -> JSONResponse:
+def _share(share_id: str) -> SharedConversation:
+    """A share by its public ID. A malformed ID is a 404 like a missing one."""
     try:
         parsed = uuid.UUID(share_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="not found")
-
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
+    except ValueError:
+        raise HTTPException(status_code=404, detail="not found") from None
+    with get_session_factory(get_settings())() as session:
         row = session.get(SharedConversation, parsed)
-        if row is None:
-            raise HTTPException(status_code=404, detail="not found")
-        return JSONResponse(
-            {
-                "share_id": str(row.share_id),
-                "thread_id": row.thread_id,
-                "title": row.title,
-                "first_message": row.first_message,
-                "created_at": row.created_at.isoformat(),
-            }
-        )
+    if row is None:
+        raise HTTPException(status_code=404, detail="not found")
+    return row
+
+
+@app.get("/share/{share_id}")
+async def get_share(share_id: str) -> JSONResponse:
+    row = _share(share_id)
+    return JSONResponse(
+        {
+            "share_id": str(row.share_id),
+            "thread_id": row.thread_id,
+            "title": row.title,
+            "first_message": row.first_message,
+            "created_at": row.created_at.isoformat(),
+        }
+    )
 
 
 @app.get("/share/{share_id}/state")
 async def get_share_state(request: Request, share_id: str) -> JSONResponse:
-    try:
-        parsed = uuid.UUID(share_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=404, detail="not found")
-
-    session_factory = get_session_factory(get_settings())
-    with session_factory() as session:
-        row = session.get(SharedConversation, parsed)
-        if row is None:
-            raise HTTPException(status_code=404, detail="not found")
-        thread_id = row.thread_id
-
+    thread_id = _share(share_id).thread_id
     graph = request.app.state.graph
     snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
     values = snapshot.values or {}
