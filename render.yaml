@@ -23,7 +23,7 @@ services:
       - key: LANGSMITH_ENDPOINT
         value: https://api.smith.langchain.com
       - key: PUBLIC_BACKEND_URL
-        value: https://root-cause-backend.onrender.com
+        value: https://api.rootcausehealth.xyz
       - key: FRONTEND_URL
         value: https://rootcausehealth.xyz
       # Secrets: entered in the dashboard when the Blueprint is first applied.

@@ -144,7 +144,7 @@ External agents reach the same research run as the web chat. `POST /mcp` is a st
 
 Agents authenticate with a personal API key (`rc_live_...`, created at `/connect`, stored only as a SHA-256 hash) or an OAuth 2.1 access token. MCP hosts discover OAuth from the `WWW-Authenticate` challenge, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, register at `/oauth/register` and use authorization code with S256 PKCE. `/oauth/authorize` sends the user to the frontend consent page, which requires Privy. Access tokens last 15 minutes. Refresh tokens rotate, and reusing one revokes the grant. Scopes are `ask` and `balance`. Key and grant management, billing and payouts accept only Privy sessions.
 
-Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts.
+Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts. Production uses the custom domain `https://api.rootcausehealth.xyz` (a CNAME to the Render service); OAuth grants are bound to that resource, so changing it makes every connected agent reconnect.
 
 ### Creator earnings and payouts
 
