@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
+from health_agent.mcp_server import TOOL_SCOPES
 from health_agent.server import app
 from tests.test_identity import privy  # noqa: F401
 
@@ -193,6 +194,8 @@ def test_pkce_exchange_and_grant_revocation(client, privy, monkeypatch):
         response = client.post("/mcp", headers=headers, json=call)
         assert response.status_code == 403
         assert 'scope="ask"' in response.headers["www-authenticate"]
+        unknown = {**rpc, "method": "tools/call", "params": {"name": "unlisted_tool"}}
+        assert client.post("/mcp", headers=headers, json=unknown).status_code == 404
         assert client.delete(path, headers=owner).status_code == 204
         assert client.post("/mcp", headers=headers, json=rpc).status_code == 401
     assert client.get(grants, headers=owner).json()["items"] == []
@@ -264,7 +267,7 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                             headers={**bearer(key), "Accept": "application/json, text/event-stream"})
         listed = {tool["name"]: tool for tool in tools.json()["result"]["tools"]}
-        assert set(listed) == {"ask_root_cause", "get_balance"}
+        assert set(listed) == set(TOOL_SCOPES)
         assert "supplements" in listed["ask_root_cause"]["description"]
         assert set(listed["ask_root_cause"]["inputSchema"]["properties"]) == {
             "question", "conversation_id", "include_trace"}

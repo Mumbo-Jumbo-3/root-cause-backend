@@ -5,7 +5,6 @@ rows are locked before their creator account only during reconciliation,
 which never holds a credit lock.
 """
 
-import base64
 import json
 import logging
 from dataclasses import replace
@@ -21,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from health_agent import solana
 from health_agent.auth import Principal, identity_accounts, live_accounts, require_privy, x_account
-from health_agent.billing import usd
+from health_agent.billing import decode_cursor, encode_cursor, usd
 from health_agent.config import get_settings
 from health_agent.db import get_session_factory
 from health_agent.db.models import CreditAccount, CreditLedgerEntry
@@ -53,23 +52,12 @@ def profile(row) -> dict:
     }
 
 
-def _encode(*parts) -> str:
-    return base64.urlsafe_b64encode("|".join(map(str, parts)).encode()).decode().rstrip("=")
-
-
-def _decode(cursor: str) -> list[str]:
-    try:
-        return base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode().split("|")
-    except (ValueError, UnicodeDecodeError):
-        raise HTTPException(422, "Invalid cursor") from None
-
-
 @router.get("/v1/creators")
 def leaderboard(cursor: str | None = None, limit: int = Query(50, ge=1, le=100)):
     where, params = "WHERE c.lifetime_earned_micro_usd > 0", {"limit": limit + 1}
     if cursor:
         try:
-            earned, x_user_id = _decode(cursor)
+            earned, x_user_id = decode_cursor(cursor)
             params.update(earned=int(earned), x_user_id=x_user_id)
         except ValueError:
             raise HTTPException(422, "Invalid cursor") from None
@@ -84,7 +72,7 @@ def leaderboard(cursor: str | None = None, limit: int = Query(50, ge=1, le=100))
     last = page[-1] if page else None
     return {
         "items": [profile(row) for row in page],
-        "next_cursor": _encode(last.lifetime_earned_micro_usd, last.x_user_id) if len(rows) > limit else None,
+        "next_cursor": encode_cursor(last.lifetime_earned_micro_usd, last.x_user_id) if len(rows) > limit else None,
     }
 
 
@@ -182,7 +170,7 @@ def payouts(creator: Creator, cursor: str | None = None, limit: int = Query(50, 
     where, params = "WHERE x_user_id = :x", {"x": creator.x_user_id, "limit": limit + 1}
     if cursor:
         try:
-            created_at, payout_id = _decode(cursor)
+            created_at, payout_id = decode_cursor(cursor)
             params.update(created_at=datetime.fromisoformat(created_at), id=UUID(payout_id))
         except ValueError:
             raise HTTPException(422, "Invalid cursor") from None
@@ -194,7 +182,7 @@ def payouts(creator: Creator, cursor: str | None = None, limit: int = Query(50, 
     page = rows[:limit]
     return {
         "items": [payout_view(row) for row in page],
-        "next_cursor": _encode(page[-1].created_at.isoformat(), page[-1].id) if len(rows) > limit else None,
+        "next_cursor": encode_cursor(page[-1].created_at.isoformat(), page[-1].id) if len(rows) > limit else None,
     }
 
 

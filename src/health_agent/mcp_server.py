@@ -4,6 +4,7 @@ import json
 import logging
 from contextlib import contextmanager
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from fastapi import HTTPException, Request
 from mcp.server.fastmcp import Context, FastMCP
@@ -22,10 +23,13 @@ ASK_DESCRIPTION = RESEARCH_DESCRIPTION + (
     "Keep source links and @handles when you relay the answer."
 )
 
+# Every tool needs exactly one scope; a tool missing here is refused to every caller.
+TOOL_SCOPES = {"ask_root_cause": "ask", "get_balance": "balance"}
+
 logger = logging.getLogger(__name__)
 
 
-def _caller(ctx: Context) -> tuple[Request, str]:
+def _caller(ctx: Context) -> tuple[Request, UUID]:
     request = ctx.request_context.request
     user_id, _ = request.state.agent
     return request, user_id
@@ -133,8 +137,10 @@ class AgentTransport:
         if isinstance(rpc, dict) and rpc.get("method") == "tools/call":
             params = rpc.get("params")
             if isinstance(params, dict) and isinstance(params.get("name"), str):
-                needed = {"ask_root_cause": "ask", "get_balance": "balance"}.get(params["name"])
-                if needed and needed not in scopes:
+                needed = TOOL_SCOPES.get(params["name"])
+                if needed is None:
+                    raise HTTPException(404, "Unknown tool")
+                if needed not in scopes:
                     raise challenge(needed)
 
         body = await request.body()

@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import text
 
 from health_agent.auth import Principal, require_privy
@@ -23,6 +23,7 @@ def digest(secret: str) -> bytes:
 
 
 class NewKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 

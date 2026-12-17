@@ -172,17 +172,22 @@ def unbilled(user_id: UUID) -> dict:
 # ---- Ledger -------------------------------------------------------------------
 
 
-def _cursor(entry: CreditLedgerEntry) -> str:
-    raw = f"{entry.created_at.isoformat()}|{entry.id}".encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+def encode_cursor(*parts) -> str:
+    return base64.urlsafe_b64encode("|".join(map(str, parts)).encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> list[str]:
+    try:
+        return base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode().split("|")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(422, "Invalid cursor") from None
 
 
 def _parse_cursor(cursor: str) -> tuple[datetime, UUID]:
     try:
-        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
-        created_at, entry_id = raw.split("|")
+        created_at, entry_id = decode_cursor(cursor)
         return datetime.fromisoformat(created_at), UUID(entry_id)
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:
         raise HTTPException(422, "Invalid cursor") from None
 
 
@@ -209,7 +214,7 @@ def ledger(
             "paid_delta_usd": usd(row.paid_delta_micro_usd),
             "created_at": row.created_at.isoformat(),
         } for row in page],
-        "next_cursor": _cursor(page[-1]) if len(rows) > limit else None,
+        "next_cursor": encode_cursor(page[-1].created_at.isoformat(), page[-1].id) if len(rows) > limit else None,
     }
 
 

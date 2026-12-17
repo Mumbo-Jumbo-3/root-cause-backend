@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy import text
 
 from health_agent.agent_auth import NO_CACHE, SCOPES, Owner, digest, issuer, resource
@@ -151,6 +151,7 @@ def consent(request_id: str, owner: Owner, response: Response):
 
 
 class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     approve: StrictBool
 
 
