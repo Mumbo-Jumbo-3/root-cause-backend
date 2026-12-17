@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     trusted_xai_reasoning_effort: str = "low"
     unrestricted_xai_reasoning_effort: str = "medium"
     anthropic_synthesis_model: str = "claude-sonnet-5-5"
+    anthropic_conversational_model: str = "claude-haiku-5-5"
     anthropic_judge_model: str = "claude-sonnet-5"
     anthropic_classifier_model: str = "claude-haiku-5-5"
 

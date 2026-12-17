@@ -31,6 +31,7 @@ def unpriced_models(settings) -> list[str]:
     """Configured models settlement could not price. Startup refuses to serve with any."""
     configured = [
         (ANTHROPIC, settings.anthropic_synthesis_model),
+        (ANTHROPIC, settings.anthropic_conversational_model),
         (ANTHROPIC, settings.anthropic_judge_model),
         (ANTHROPIC, settings.anthropic_classifier_model),
         (VOYAGE, settings.embedding_model),

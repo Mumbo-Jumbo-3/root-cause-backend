@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import time
+from typing import Literal
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -14,6 +15,7 @@ from health_agent.config import Settings
 from health_agent.metering import ensure_search_usage, metered, record_usage
 from health_agent.models import (
     get_claude_classifier_model,
+    get_claude_conversational_model,
     get_claude_judge_model,
     get_claude_synthesis_model,
     get_trusted_grok_model,
@@ -47,6 +49,9 @@ STATUS_SUCCESS = "success"
 STATUS_EMPTY = "empty"
 STATUS_ERROR = "error"
 STATUS_SKIPPED = "skipped"
+
+ROUTE_CONVERSATIONAL = "conversational"
+ROUTE_RESEARCH = "research"
 
 NO_RAG_RESULTS = "No relevant documents found."
 
@@ -125,8 +130,16 @@ class WomensHealthSearchAnalysis(BaseModel):
 
 
 class QuestionAnalysis(BaseModel):
-    is_womens_health: bool
+    is_womens_health: bool = False
     standalone_question: str = ""
+    route: Literal["conversational", "research"] = ROUTE_RESEARCH
+
+    @field_validator("route", mode="before")
+    @classmethod
+    def _coerce_route(cls, value):
+        if isinstance(value, str) and value.strip().lower() == ROUTE_CONVERSATIONAL:
+            return ROUTE_CONVERSATIONAL
+        return ROUTE_RESEARCH
 
 
 def _bounded_history(messages: list) -> list:
@@ -316,6 +329,7 @@ def build_graph(settings: Settings, checkpointer=None):
     trusted_grok = get_trusted_grok_model(settings)
     unrestricted_grok = get_unrestricted_grok_model(settings)
     claude = get_claude_synthesis_model(settings)
+    conversational_claude = get_claude_conversational_model(settings)
     judge = get_claude_judge_model(settings)
     classifier = get_claude_classifier_model(settings)
     accounts = ", ".join(f"@{a}" for a in settings.trusted_x_accounts)
@@ -394,9 +408,22 @@ conversation so far may come before it.
    female physiology, pregnancy, postpartum, breastfeeding, fertility, menstrual or
    hormonal cycles, menopause, or motherhood. General health questions that apply to
    both sexes are NOT women's-health-specific.
+3. "route": choose one of:
+   - "conversational": ONLY pure greetings, thanks, small talk, OR explicit requests to
+     reformat, shorten, translate, or summarize the previous answer (e.g. "turn that into
+     a checklist", "give me a 3-bullet TL;DR", "simplify the language") that introduce ZERO
+     new health questions, claims, dosages, forms, safety checks, or "why/how" follow-ups.
+     When in doubt, ALWAYS choose "research".
+   - "research": any health, nutrition, supplement, symptom, mechanism, dosage, safety,
+     comparison, or clarification question that could benefit from cited evidence.
 
-Return ONLY a JSON object: {"standalone_question": "...", "is_womens_health": false}.
+Return ONLY a JSON object: {"standalone_question": "...", "is_womens_health": false, "route": "research"}.
 Do not include any text outside the JSON object."""
+
+    conversational_system = """You are a knowledgeable health and wellness assistant.
+Respond concisely and helpfully to the user's message using only the conversation context.
+Do not invent new citations or claim new research was performed.
+Disclaimers are provided elsewhere. Do not mention internal implementation details."""
 
     synthesis_system = """You are a knowledgeable health and wellness assistant.
 Evidence is attached as documents from up to four channels:
@@ -465,26 +492,62 @@ Do not include any text outside the JSON object."""
             result = QuestionAnalysis(**parsed)
             # A first message is researched verbatim; only follow-ups are rewritten.
             question = (transcript and result.standalone_question.strip()) or latest
+            route = result.route
             if question != latest:
                 logger.info("Researching follow-up %r as %r", latest, question)
             _emit_phase(
                 "classify_womens_health",
                 "completed",
-                {"status": STATUS_SUCCESS, "is_womens_health": result.is_womens_health},
+                {
+                    "status": STATUS_SUCCESS,
+                    "is_womens_health": result.is_womens_health,
+                    "route": route,
+                },
             )
-            return {
+            update: dict = {
                 **turn_start,
                 "is_womens_health": result.is_womens_health,
                 "question": question,
+                "route": route,
             }
+            if route == ROUTE_CONVERSATIONAL:
+                update.update(
+                    {
+                        "trusted_search_findings": [],
+                        "trusted_search_response": "",
+                        "trusted_refined_queries": [],
+                        "trusted_search_status": STATUS_SKIPPED,
+                        "womens_health_search_findings": [],
+                        "womens_health_search_response": "",
+                        "womens_health_search_status": STATUS_SKIPPED,
+                        "unrestricted_search_findings": [],
+                        "unrestricted_search_response": "",
+                        "unrestricted_search_status": STATUS_SKIPPED,
+                        "base_rag_docs": [],
+                        "base_rag_status": STATUS_SKIPPED,
+                        "enrich_rag_docs": [],
+                        "enrich_rag_status": STATUS_SKIPPED,
+                        "merged_rag_docs": [],
+                        "rag_status": STATUS_SKIPPED,
+                        "rag_context": NO_RAG_RESULTS,
+                        "sufficient": True,
+                        "gate_reason": "",
+                    }
+                )
+            return update
         except Exception:
             logger.exception("Question classifier failed; researching the message as written")
             _emit_phase(
                 "classify_womens_health",
                 "completed",
-                {"status": STATUS_ERROR, "is_womens_health": False},
+                {"status": STATUS_ERROR, "is_womens_health": False, "route": ROUTE_RESEARCH},
             )
-            return {**turn_start, "is_womens_health": False, "question": latest}
+            return {
+                **turn_start,
+                "is_womens_health": False,
+                "question": latest,
+                "route": ROUTE_RESEARCH,
+            }
 
     def womens_health_grok_search(state: AgentState):
         if not state.get("is_womens_health"):
@@ -872,6 +935,11 @@ Do not include any text outside the JSON object."""
             }
         return {**gate_update, "sufficient": False}
 
+    def route_from_classifier(state: AgentState):
+        if state.get("route") == ROUTE_CONVERSATIONAL:
+            return "claude_synthesize"
+        return ["trusted_grok_search", "womens_health_grok_search", "rag_retrieve_base"]
+
     def route_from_gate(state: AgentState) -> str:
         return "unrestricted_grok_search" if not state["sufficient"] else "claude_synthesize"
 
@@ -880,99 +948,121 @@ Do not include any text outside the JSON object."""
             (time.time() - state.get("run_started_at", time.time())) * 1000
         )
         original_question = str(state["messages"][-1].content)
-        unrestricted_status = state["unrestricted_search_status"]
-        unrestricted_skipped = unrestricted_status == STATUS_SKIPPED
-        womens_health_status = state.get("womens_health_search_status", STATUS_SKIPPED)
-        womens_health_present = womens_health_status != STATUS_SKIPPED
+        is_conversational = state.get("route") == ROUTE_CONVERSATIONAL
+        prior_messages = _bounded_history(state["messages"][:-1])
 
-        # Evidence goes to Claude as citable documents; evidence_ids[i] names
-        # document i so citations resolve back to items in the research trace.
-        archive_count = len(state["merged_rag_docs"])
-        x_channels = [
-            ("Trusted X accounts", "x-trusted", state.get("trusted_search_findings", []))
-        ]
-        if womens_health_present:
-            x_channels.append(
-                (
-                    "Trusted women's-health X accounts",
-                    "x-womens",
-                    state.get("womens_health_search_findings", []),
-                )
-            )
-        if not unrestricted_skipped:
-            x_channels.append(
-                ("Broader X search", "x-broad", state.get("unrestricted_search_findings", []))
-            )
-        evidence = synthesis_documents(state["merged_rag_docs"], x_channels)
-        documents = [item.document for item in evidence]
-        evidence_ids = [item.evidence_id for item in evidence]
-        sources = [item.source for item in evidence]
-
-        _emit_phase("synthesize", "started", detail={"evidence": evidence_ids})
-
-        priority_lines = [
-            "1. Curated research archive",
-            "2. Trusted X accounts",
-        ]
-        next_idx = 3
-        if womens_health_present:
-            priority_lines.append(f"{next_idx}. Trusted women's-health X accounts")
-            next_idx += 1
-        if not unrestricted_skipped:
-            priority_lines.append(f"{next_idx}. Broader X search")
-
-        sections = [
-            f"## User Question\n{original_question}",
-            "## Evidence Priority\n" + "\n".join(priority_lines),
-        ]
-
-        status_lines = [
-            f"- Trusted X Search: {state['trusted_search_status']}",
-            f"- Base RAG: {state['base_rag_status']}",
-            f"- Enriched RAG: {state['enrich_rag_status']}",
-            f"- RAG Aggregate: {state['rag_status']}",
-        ]
-        if womens_health_present:
-            status_lines.insert(
-                1, f"- Women's-Health X Search: {womens_health_status}"
-            )
-        if not unrestricted_skipped:
-            status_lines.insert(1, f"- Unrestricted X Search: {unrestricted_status}")
-        sections.append("## Branch Status\n" + "\n".join(status_lines))
-
-        if documents:
-            sections.append(
-                f"## Evidence\n{archive_count} curated research archive excerpts and "
-                f"{len(documents) - archive_count} X findings are attached as documents."
+        if is_conversational:
+            evidence_ids: list[str] = []
+            sources: list[dict] = []
+            synth_model = conversational_claude
+            synth_model_name = settings.anthropic_conversational_model
+            messages = [
+                SystemMessage(content=conversational_system),
+                *prior_messages,
+                HumanMessage(content=original_question),
+            ]
+            logger.info(
+                "claude_synthesize invoke (conversational): model=%s prior_msgs=%d",
+                synth_model_name,
+                len(prior_messages),
             )
         else:
-            sections.append("## Evidence\nNo evidence documents were retrieved.")
+            synth_model = claude
+            synth_model_name = settings.anthropic_synthesis_model
+            unrestricted_status = state["unrestricted_search_status"]
+            unrestricted_skipped = unrestricted_status == STATUS_SKIPPED
+            womens_health_status = state.get("womens_health_search_status", STATUS_SKIPPED)
+            womens_health_present = womens_health_status != STATUS_SKIPPED
 
-        user_content = "\n\n".join(sections)
-        human_content = (
-            [*documents, {"type": "text", "text": user_content}] if documents else user_content
-        )
+            # Evidence goes to Claude as citable documents; evidence_ids[i] names
+            # document i so citations resolve back to items in the research trace.
+            archive_count = len(state["merged_rag_docs"])
+            x_channels = [
+                ("Trusted X accounts", "x-trusted", state.get("trusted_search_findings", []))
+            ]
+            if womens_health_present:
+                x_channels.append(
+                    (
+                        "Trusted women's-health X accounts",
+                        "x-womens",
+                        state.get("womens_health_search_findings", []),
+                    )
+                )
+            if not unrestricted_skipped:
+                x_channels.append(
+                    ("Broader X search", "x-broad", state.get("unrestricted_search_findings", []))
+                )
+            evidence = synthesis_documents(state["merged_rag_docs"], x_channels)
+            documents = [item.document for item in evidence]
+            evidence_ids = [item.evidence_id for item in evidence]
+            sources = [item.source for item in evidence]
 
-        messages = [
-            SystemMessage(content=synthesis_system),
-            *_bounded_history(state["messages"][:-1]),
-            HumanMessage(content=human_content),
-        ]
+            _emit_phase("synthesize", "started", detail={"evidence": evidence_ids})
 
-        logger.info(
-            "claude_synthesize invoke: trusted=%s womens_health=%s base_rag=%s enrich_rag=%s rag=%s unrestricted=%s documents=%d user_chars=%d",
-            state["trusted_search_status"],
-            womens_health_status,
-            state["base_rag_status"],
-            state["enrich_rag_status"],
-            state["rag_status"],
-            unrestricted_status,
-            len(documents),
-            len(user_content),
-        )
+            priority_lines = [
+                "1. Curated research archive",
+                "2. Trusted X accounts",
+            ]
+            next_idx = 3
+            if womens_health_present:
+                priority_lines.append(f"{next_idx}. Trusted women's-health X accounts")
+                next_idx += 1
+            if not unrestricted_skipped:
+                priority_lines.append(f"{next_idx}. Broader X search")
 
-        response = claude.invoke(messages)
-        record_usage("anthropic", settings.anthropic_synthesis_model, response.usage_metadata)
+            sections = [
+                f"## User Question\n{original_question}",
+                "## Evidence Priority\n" + "\n".join(priority_lines),
+            ]
+
+            status_lines = [
+                f"- Trusted X Search: {state['trusted_search_status']}",
+                f"- Base RAG: {state['base_rag_status']}",
+                f"- Enriched RAG: {state['enrich_rag_status']}",
+                f"- RAG Aggregate: {state['rag_status']}",
+            ]
+            if womens_health_present:
+                status_lines.insert(
+                    1, f"- Women's-Health X Search: {womens_health_status}"
+                )
+            if not unrestricted_skipped:
+                status_lines.insert(1, f"- Unrestricted X Search: {unrestricted_status}")
+            sections.append("## Branch Status\n" + "\n".join(status_lines))
+
+            if documents:
+                sections.append(
+                    f"## Evidence\n{archive_count} curated research archive excerpts and "
+                    f"{len(documents) - archive_count} X findings are attached as documents."
+                )
+            else:
+                sections.append("## Evidence\nNo evidence documents were retrieved.")
+
+            user_content = "\n\n".join(sections)
+            human_content = (
+                [*documents, {"type": "text", "text": user_content}] if documents else user_content
+            )
+
+            messages = [
+                SystemMessage(content=synthesis_system),
+                *prior_messages,
+                HumanMessage(content=human_content),
+            ]
+
+            logger.info(
+                "claude_synthesize invoke: model=%s trusted=%s womens_health=%s base_rag=%s enrich_rag=%s rag=%s unrestricted=%s documents=%d user_chars=%d",
+                synth_model_name,
+                state["trusted_search_status"],
+                womens_health_status,
+                state["base_rag_status"],
+                state["enrich_rag_status"],
+                state["rag_status"],
+                unrestricted_status,
+                len(documents),
+                len(user_content),
+            )
+
+        response = synth_model.invoke(messages)
+        record_usage("anthropic", synth_model_name, response.usage_metadata)
         text, citations = cited_text_and_citations(response.content, evidence_ids)
         content_blocks = (
             len(response.content) if isinstance(response.content, list) else None
@@ -994,6 +1084,22 @@ Do not include any text outside the JSON object."""
                 repr(response.content)[:2000],
             )
             text, citations = SYNTHESIS_FALLBACK_TEXT, []
+
+        if is_conversational:
+            # Skip emitting a research trace or stage events so the UI shows no timeline card.
+            answer = AIMessage(
+                content=text,
+                id=response.id,
+                additional_kwargs={"citations": []},
+                response_metadata=response.response_metadata,
+                usage_metadata=response.usage_metadata,
+            )
+            return {
+                "messages": [answer],
+                "synthesis_ok": synthesis_ok,
+                "creator_weights": [],
+                "answer_sources": [],
+            }
 
         completed = _complete_phase(
             "synthesize", {"status": STATUS_SUCCESS if synthesis_ok else STATUS_ERROR},
@@ -1032,9 +1138,16 @@ Do not include any text outside the JSON object."""
     graph.add_node("claude_synthesize", metered(claude_synthesize))
 
     graph.add_edge(START, "classify_womens_health")
-    graph.add_edge("classify_womens_health", "trusted_grok_search")
-    graph.add_edge("classify_womens_health", "womens_health_grok_search")
-    graph.add_edge("classify_womens_health", "rag_retrieve_base")
+    graph.add_conditional_edges(
+        "classify_womens_health",
+        route_from_classifier,
+        [
+            "claude_synthesize",
+            "trusted_grok_search",
+            "womens_health_grok_search",
+            "rag_retrieve_base",
+        ],
+    )
 
     graph.add_edge("trusted_grok_search", "rag_retrieve_enrich")
     graph.add_edge(["rag_retrieve_base", "rag_retrieve_enrich"], "rag_merge")

@@ -66,6 +66,14 @@ def get_claude_synthesis_model(settings: Settings) -> ChatAnthropic:
     )
 
 
+def get_claude_conversational_model(settings: Settings) -> ChatAnthropic:
+    return ChatAnthropic(
+        model=settings.anthropic_conversational_model,
+        api_key=settings.anthropic_api_key,
+        **_anthropic_thinking_kwargs(settings.anthropic_conversational_model),
+    )
+
+
 def get_claude_judge_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_judge_model,

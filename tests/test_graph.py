@@ -103,20 +103,32 @@ def _finding(
 
 
 def _build_graph(
-    *, trusted=None, unrestricted=None, claude=None, judge=None, classifier=None, checkpointer=None
+    *,
+    trusted=None,
+    unrestricted=None,
+    claude=None,
+    conversational_claude=None,
+    judge=None,
+    classifier=None,
+    checkpointer=None,
 ):
     settings = Settings(
         voyage_api_key="test-voyage-key",
         anthropic_api_key="test-anthropic-key",
         xai_api_key="test-xai-key",
     )
+    synth_default = claude or MagicMock()
     with (
         patch("health_agent.graph.get_trusted_grok_model", return_value=trusted or MagicMock()),
         patch(
             "health_agent.graph.get_unrestricted_grok_model",
             return_value=unrestricted or MagicMock(),
         ),
-        patch("health_agent.graph.get_claude_synthesis_model", return_value=claude or MagicMock()),
+        patch("health_agent.graph.get_claude_synthesis_model", return_value=synth_default),
+        patch(
+            "health_agent.graph.get_claude_conversational_model",
+            return_value=conversational_claude or synth_default,
+        ),
         patch(
             "health_agent.graph.get_claude_judge_model",
             return_value=judge or _make_json_model({"sufficient": False, "reason": "test"}),
@@ -136,6 +148,7 @@ def _get_node_func(
     trusted=None,
     unrestricted=None,
     claude=None,
+    conversational_claude=None,
     judge=None,
     classifier=None,
 ):
@@ -143,6 +156,7 @@ def _get_node_func(
         trusted=trusted,
         unrestricted=unrestricted,
         claude=claude,
+        conversational_claude=conversational_claude,
         judge=judge,
         classifier=classifier,
     )
@@ -1339,3 +1353,76 @@ def test_synthesis_bounds_history_and_drops_leading_ai_message():
     assert len(prior) <= 8
     assert prior[0].type == "human"
     assert prior[-1].content == "a5"
+
+
+def test_conversational_route_skips_research_and_omits_research_trace():
+    classifier = _make_json_model({"is_womens_health": False, "route": "conversational"})
+    trusted_model = _make_search_model(error=AssertionError("trusted search must not run"))
+    unrestricted_model = _make_search_model(error=AssertionError("unrestricted must not run"))
+    judge = _make_tracked_json_model({"sufficient": False, "reason": "must not run"})
+    conv_captured = {}
+    conv_claude = _make_claude_model(conv_captured)
+    synth_claude = MagicMock()
+    synth_claude.invoke.side_effect = AssertionError("synthesis model must not run for conversational")
+
+    graph = _build_graph(
+        trusted=trusted_model,
+        unrestricted=unrestricted_model,
+        claude=synth_claude,
+        conversational_claude=conv_claude,
+        judge=judge,
+        classifier=classifier,
+    )
+
+    with patch(
+        "health_agent.graph._run_search_retrieval",
+        side_effect=AssertionError("RAG must not run"),
+    ):
+        result = graph.invoke({"messages": [HumanMessage(content="thanks!")]})
+
+    assert result["route"] == "conversational"
+    assert result["trusted_search_status"] == STATUS_SKIPPED
+    assert result["rag_status"] == STATUS_SKIPPED
+    assert judge.invoke.call_count == 0
+    answer = result["messages"][-1]
+    assert answer.content == "final answer"
+    assert "research_trace" not in answer.additional_kwargs
+    assert result["answer_sources"] == []
+    assert result["creator_weights"] == []
+    assert conv_captured["messages"][-1].content == "thanks!"
+
+
+def test_conversational_followup_after_research_clears_trace_and_sources():
+    classifier = MagicMock()
+    classifier.invoke.side_effect = [
+        AIMessage(content='{"is_womens_health": false, "route": "research"}'),
+        AIMessage(content='{"is_womens_health": false, "route": "conversational"}'),
+    ]
+    synth_claude = MagicMock()
+    synth_claude.invoke.return_value = AIMessage(
+        content=[{"type": "text", "text": "detailed answer", "citations": [{"document_index": 0}]}]
+    )
+    conv_captured = {}
+    conv_claude = _make_claude_model(conv_captured)
+
+    graph = _build_graph(
+        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
+        judge=_make_json_model({"sufficient": True, "reason": "covered"}),
+        claude=synth_claude,
+        conversational_claude=conv_claude,
+        classifier=classifier,
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "conv-followup"}}
+    patches = _patched_rag()
+    with patches[0], patches[1], patch("health_agent.x_posts.fetch_posts", return_value=[]):
+        first = graph.invoke({"messages": [HumanMessage(content="magnesium for sleep?")]}, config)
+        second = graph.invoke(
+            {"messages": [HumanMessage(content="turn that into a checklist")]}, config
+        )
+
+    assert "research_trace" in first["messages"][-1].additional_kwargs
+    assert "research_trace" not in second["messages"][-1].additional_kwargs
+    assert second["answer_sources"] == []
+    assert second["creator_weights"] == []
+    assert conv_captured["messages"][-2].content == "detailed answer"
