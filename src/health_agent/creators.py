@@ -448,11 +448,15 @@ def check_reserves() -> dict:
                  + (SELECT coalesce(sum(amount_micro_usd), 0) FROM creator_payouts
                      WHERE kind = 'usdc_solana' AND status IN ('pending', 'submitted'))
         """)).scalar()
+    target = -(-int(liability) * settings.treasury_reserve_buffer_bps // 10_000)  # rounded up
+    top_up = max(0, target - usdc)
     report = {"usdc_micro_usd": usdc, "liability_micro_usd": int(liability), "sol_lamports": lamports,
-              "usdc_ok": usdc * 10_000 >= liability * settings.treasury_reserve_buffer_bps,
+              "usdc_ok": top_up == 0, "usdc_top_up_micro_usd": top_up,
               "sol_ok": lamports >= settings.treasury_min_sol_lamports}
     if not report["usdc_ok"]:
-        solana.alert("USDC reserve below buffer", **report)
+        cents = -(-top_up // 10_000)  # never ask for less than the shortfall
+        solana.alert(f"USDC reserve below buffer. Send at least ${cents // 100:,}.{cents % 100:02d} "
+                     f"USDC on Solana to {owner}", **report)
     if not report["sol_ok"]:
         solana.alert("SOL for fees and rent is low", **report)
     return report

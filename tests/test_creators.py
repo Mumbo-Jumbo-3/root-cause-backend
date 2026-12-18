@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from health_agent import creators, solana
+from health_agent.config import get_settings
 from health_agent.server import app
 from tests.test_identity import privy  # noqa: F401
 
@@ -402,8 +403,13 @@ def test_reserve_checks_alert_on_thin_usdc_or_sol(client, privy, db_session_fact
     assert payout["status"] == "submitted"
     chain.usdc, chain.sol = 35_999_999, 499_999_999
     report = creators.check_reserves()
-    assert report["liability_micro_usd"] == 30_000_000
-    assert chain.alerts[-2:] == ["USDC reserve below buffer", "SOL for fees and rent is low"]
+    assert report["liability_micro_usd"] == 30_000_000 and report["usdc_top_up_micro_usd"] == 1
+    owner = solana.treasury(get_settings()).pubkey()
+    assert chain.alerts[-2:] == [f"USDC reserve below buffer. Send at least $0.01 USDC on Solana to {owner}",
+                                 "SOL for fees and rent is low"]
+    chain.usdc = 0  # the amount restores the buffer, rounded up to the cent
+    assert creators.check_reserves()["usdc_top_up_micro_usd"] == 36_000_000
+    assert chain.alerts[-2].startswith("USDC reserve below buffer. Send at least $36.00 USDC")
 
 
 def test_treasury_balance_is_zero_only_when_its_token_account_is_missing(monkeypatch):
