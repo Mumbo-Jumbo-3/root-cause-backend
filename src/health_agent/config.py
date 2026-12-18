@@ -86,7 +86,7 @@ class Settings(BaseSettings):
         "BioavailableNd",
         "iam_preethi",
         "LilyNicholsRDN",
-        "celestialbe1ing",
+        "celestialbe1ng",
     ]
 
     resources_dir: Path = Path("resources")
