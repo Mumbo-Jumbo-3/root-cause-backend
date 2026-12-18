@@ -79,3 +79,21 @@ def test_post_documents_are_unique_across_channels_and_only_verified_sources_ear
         {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},
         {"x_user_id": "22", "handle": "two", "weight_chars": 2},
     ]
+
+
+def test_curated_archive_authors_earn_through_their_x_accounts():
+    from langchain_core.documents import Document
+    from health_agent.rag.ingest import _AUTHOR_PREFIXES
+    from health_agent.trace import ARCHIVE_CREATORS, synthesis_documents
+
+    # A mapped name that ingest never assigns would silently earn nothing.
+    assert set(ARCHIVE_CREATORS) <= set(_AUTHOR_PREFIXES.values())
+    docs = synthesis_documents(
+        [Document(page_content=author, metadata={"author": author, "title": "Guide"})
+         for author in ("George Ferman", "Grimhood", "Dr. Ray Peat", "")],
+        [],
+    )
+    assert citation_weights([cited("1234", 0, 1, 2, 3)], [d.source for d in docs]) == [
+        {"x_user_id": "1479829901456908293", "handle": "Helios_Movement", "weight_chars": 2},
+        {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},
+    ]

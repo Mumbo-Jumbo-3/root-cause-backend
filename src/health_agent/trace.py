@@ -288,8 +288,14 @@ def archive_document(info: dict[str, object]) -> dict[str, object]:
 
 
 # Curated archive authors only. Never attribute by matching a handle in a URL.
-# Confirmed from X syndication for statuses 1405591477418225664 and 1557572977289469952.
-ARCHIVE_CREATORS = {"Grimhood": {"x_user_id": "1706137237", "handle": "grimhood"}}
+# Grimhood: confirmed from X syndication for statuses 1405591477418225664 and 1557572977289469952.
+# George Ferman: the docs credit "George @Helios_Movement"; the ID is the one X syndication
+# returned for that account's posts when they earned in production. Handles keep X's casing,
+# because every share rewrites the creator's stored handle.
+ARCHIVE_CREATORS = {
+    "Grimhood": {"x_user_id": "1706137237", "handle": "grimhood"},
+    "George Ferman": {"x_user_id": "1479829901456908293", "handle": "Helios_Movement"},
+}
 
 
 @dataclass(frozen=True)
