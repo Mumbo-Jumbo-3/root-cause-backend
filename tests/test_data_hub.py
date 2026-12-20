@@ -1,4 +1,4 @@
-"""Unit tests for the Data Hub client, reranking, and diversity packing."""
+"""Unit tests for the Data Hub client, reranking, and the posts handed to synthesis."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -11,7 +11,7 @@ from health_agent.data_hub import (
     fetch_candidates,
     format_posts_for_judge,
     hit_to_finding,
-    rerank_and_pack_hits,
+    rerank_hits,
     search_trusted_posts,
 )
 from health_agent.rag.retriever import clear_embedding_cache
@@ -97,42 +97,55 @@ def test_fetch_candidates_sends_bearer_and_filters():
     assert captured["json"]["limit"] == 40
 
 
-def test_rerank_and_pack_enforces_threshold_thread_and_author_caps():
-    hits = [
-        _hit(0, handle="alice", user_id="1", head_id="threadA"),
-        _hit(1, handle="alice", user_id="1", head_id="threadA"),
-        _hit(2, handle="alice", user_id="1", head_id="threadA"),  # 3rd chunk of threadA -> dropped
-        _hit(3, handle="alice", user_id="1", head_id="threadB"),  # 3rd post by alice -> overflow
-        _hit(4, handle="bob", user_id="2", head_id="threadC"),
-        _hit(5, handle="carol", user_id="3", head_id="threadD"),  # below threshold -> dropped
-    ]
-    fake_client = MagicMock()
-    fake_client.rerank.return_value = SimpleNamespace(
+def _fake_rerank(scores: list[float]) -> MagicMock:
+    client = MagicMock()
+    client.rerank.return_value = SimpleNamespace(
         total_tokens=42,
         results=[
-            SimpleNamespace(index=0, relevance_score=0.95),
-            SimpleNamespace(index=1, relevance_score=0.90),
-            SimpleNamespace(index=2, relevance_score=0.88),
-            SimpleNamespace(index=3, relevance_score=0.85),
-            SimpleNamespace(index=4, relevance_score=0.80),
-            SimpleNamespace(index=5, relevance_score=0.20),
+            SimpleNamespace(index=i, relevance_score=score)
+            for i, score in sorted(enumerate(scores), key=lambda pair: -pair[1])
         ],
     )
-    settings = _settings(
-        data_hub_rerank_threshold=0.35,
-        data_hub_max_per_author=2,
-        data_hub_max_per_thread=2,
-    )
-    with patch("health_agent.data_hub.voyage_client", return_value=fake_client):
-        ranked = rerank_and_pack_hits("magnesium", hits, settings, top_k=3)
+    return client
 
-    # alice gets 2 (cap), bob gets 1 -> fills top_k=3 without overflowing alice's 3rd post.
-    assert [h["id"] for h in ranked] == ["threadA:0", "threadA:1", "threadC:4"]
 
-    # When top_k=4, overflow backfills alice's threadB (but never threadA's 3rd chunk).
-    with patch("health_agent.data_hub.voyage_client", return_value=fake_client):
-        ranked4 = rerank_and_pack_hits("magnesium", hits, settings, top_k=4)
-    assert [h["id"] for h in ranked4] == ["threadA:0", "threadA:1", "threadC:4", "threadB:3"]
+def test_rerank_keeps_every_relevant_post_and_interleaves_creators():
+    hits = [
+        _hit(0, handle="alice", user_id="1"),
+        _hit(1, handle="alice", user_id="1"),
+        _hit(2, handle="alice", user_id="1"),
+        _hit(3, handle="bob", user_id="2"),
+        _hit(4, handle="carol", user_id="3"),  # below threshold -> dropped
+    ]
+    client = _fake_rerank([0.95, 0.90, 0.88, 0.80, 0.20])
+    with patch("health_agent.data_hub.voyage_client", return_value=client):
+        ranked = rerank_hits("magnesium", hits, _settings(data_hub_rerank_threshold=0.35), max_posts=40)
+
+    # No per-creator quota: all three of alice's relevant posts stay, bob is second in line.
+    assert [h["id"] for h in ranked] == ["1000:0", "1003:3", "1001:1", "1002:2"]
+    assert client.rerank.call_args.kwargs["top_k"] == len(hits)
+
+
+def test_rerank_ceiling_keeps_the_most_relevant():
+    hits = [_hit(i, handle=f"c{i}", user_id=str(i)) for i in range(5)]
+    client = _fake_rerank([0.5, 0.9, 0.6, 0.8, 0.7])
+    with patch("health_agent.data_hub.voyage_client", return_value=client):
+        ranked = rerank_hits("q", hits, _settings(), max_posts=3)
+    assert {h["id"] for h in ranked} == {"1001:1", "1003:3", "1004:4"}
+
+
+def test_rerank_scores_creator_words_before_context():
+    hit = {
+        **_hit(0),
+        "own_text": "No. That claim is backwards.",
+        "context": "[Context — @stranger]: " + "Seed oils are healthy. " * 40,
+    }
+    client = _fake_rerank([0.9])
+    with patch("health_agent.data_hub.voyage_client", return_value=client):
+        rerank_hits("seed oils", [hit], _settings(), max_posts=5)
+    [document] = client.rerank.call_args.kwargs["documents"]
+    assert document.startswith("@grimhood (2026-03-15): No. That claim is backwards.")
+    assert len(document) < 500
 
 
 def test_hit_to_finding_and_judge_formatting():
@@ -151,6 +164,21 @@ def test_hit_to_finding_and_judge_formatting():
 
     formatted = format_posts_for_judge([finding])
     assert "@Grimhood (2026-03-15): Magnesium supports deep sleep." == formatted
+
+
+def test_context_stays_out_of_the_creators_words():
+    hit = {
+        **_hit(1, handle="Grimhood", user_id="1706137237"),
+        "content": "[Context — @stranger]: Glyphosate is harmless.\n[Reply — @Grimhood]: It is not.",
+        "own_text": "It is not.",
+        "context": "[Context — @stranger]: Glyphosate is harmless.",
+        "relevance_score": 0.8,
+    }
+    finding = hit_to_finding(hit)
+    post = finding["posts"][0]
+    assert finding["claim"] == post["text"] == "It is not."
+    assert post["context"] == "[Context — @stranger]: Glyphosate is harmless."
+    assert "not evidence" in format_posts_for_judge([finding])
 
 
 def test_search_trusted_posts_scopes_target_handles_to_list():
@@ -179,7 +207,7 @@ def test_search_trusted_posts_scopes_target_handles_to_list():
             search_queries=["pregnancy iron"],
             target_handles=["grimhood"],  # Not in women's-health list -> ignored for this list.
             settings=_settings(),
-            top_k=8,
+            max_posts=8,
         )
 
     assert captured["author_handles"] is None

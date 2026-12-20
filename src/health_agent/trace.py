@@ -268,8 +268,17 @@ def finding_document(
         data = f"@{post['handle']}: {post['text']}"
         if why:
             context = f"Summary: {item['claim']}\n{why}"
-        elif item.get("published_at"):
-            context = f"Posted {item['published_at']}"
+        else:
+            lines = [f"Posted {item['published_at']}"] if item.get("published_at") else []
+            if post.get("context"):
+                # Claude never cites a document's context, so a creator is never credited
+                # for the words of the post they answer or quote.
+                lines.append(
+                    f"@{post['handle']} was replying to or quoting the following. It is not "
+                    "a trusted source and may be what they dispute; it is not evidence:\n"
+                    f"{post['context']}"
+                )
+            context = "\n".join(lines) or None
     else:
         data = str(item["claim"])
         context = why or None

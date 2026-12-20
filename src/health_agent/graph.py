@@ -420,6 +420,19 @@ Evidence is attached as documents from up to four channels:
 Each X document holds one source post (or, for broader X search if posts were unavailable,
 a search summary). Ground claims directly in what the posts say rather than any summary,
 and use posts as evidence rather than repeating them verbatim.
+
+Trusted posts' context: a post's context may show what it replies to or quotes. That text
+was written by someone else (or earlier), is not a trusted source, and may be exactly what
+the creator is disputing. Use it only to understand the creator's point; never state it as
+a finding or attribute it to the creator.
+
+Weighing trusted posts:
+- A point that several creators make independently is stronger evidence than one creator's
+  view. Say when creators agree, and cite each of them.
+- A point only one creator makes is that creator's view: attribute it to them.
+- Each post's context gives its date. If one creator's posts directly contradict each other,
+  prefer the newer one and say that their view changed.
+
 Write a comprehensive, practical response that prioritizes those sources in that order.
 Ground specific claims in the attached documents so they carry citations. Do not write
 your own reference numbers, footnotes, or sources list; citations are attached automatically.
@@ -438,7 +451,9 @@ the user's health question.
 Given:
 - The user's question
 - Retrieved RAG documents from the curated research archive
-- Relevant posts from trusted X accounts (and women's-health accounts when applicable)
+- Relevant posts from trusted X accounts (and women's-health accounts when applicable).
+  Text a post replies to or quotes is marked as not evidence: judge only what the
+  creators themselves say.
 
 Return ONLY a JSON object with:
 - "sufficient": boolean — true if the evidence is specific, on-topic, and comprehensive
@@ -585,7 +600,7 @@ Do not include any text outside the JSON object."""
                 search_queries=search_queries,
                 target_handles=target_handles,
                 settings=settings,
-                top_k=settings.data_hub_womens_health_top_k,
+                max_posts=settings.data_hub_womens_health_max_posts,
             )
             cleaned_response = format_posts_for_judge(findings)
             status = _findings_status(findings)
@@ -622,7 +637,7 @@ Do not include any text outside the JSON object."""
                 search_queries=search_queries,
                 target_handles=target_handles,
                 settings=settings,
-                top_k=settings.data_hub_trusted_top_k,
+                max_posts=settings.data_hub_trusted_max_posts,
             )
             cleaned_response = format_posts_for_judge(findings)
             status = _findings_status(findings)

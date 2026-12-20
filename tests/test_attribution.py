@@ -97,3 +97,19 @@ def test_curated_archive_authors_earn_through_their_x_accounts():
         {"x_user_id": "1479829901456908293", "handle": "Helios_Movement", "weight_chars": 2},
         {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},
     ]
+
+
+def test_replied_to_post_is_uncitable_context_not_creator_words():
+    from health_agent.trace import synthesis_documents
+
+    post = {
+        "handle": "Grimhood", "text": "It is not.", "url": "https://x.com/Grimhood/status/9",
+        "x_user_id": "1706137237", "context": "[Context — @stranger]: Glyphosate is harmless.",
+    }
+    finding = {"claim": "It is not.", "relevance": "", "posts": [post], "published_at": "2026-03-15"}
+    [doc] = synthesis_documents([], [("Trusted", "x-trusted", [finding])])
+    # Claude cites only `source`; `context` is shown to the model but never cited or credited.
+    assert doc.document["source"]["data"] == "@Grimhood: It is not."
+    assert doc.document["context"].startswith("Posted 2026-03-15\n@Grimhood was replying to")
+    assert doc.document["context"].endswith("[Context — @stranger]: Glyphosate is harmless.")
+    assert "context" not in doc.source

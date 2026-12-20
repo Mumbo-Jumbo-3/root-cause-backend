@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 # Cap post text sent to reranker and synthesis; long threads are already chunked by Data Hub.
 MAX_POST_CHARS = 2000
+# Other people's posts that a creator replies to or quotes: enough to follow the point.
+MAX_CONTEXT_CHARS = 1200
+RERANK_CONTEXT_CHARS = 400
+JUDGE_CONTEXT_CHARS = 300
 
 
 @lru_cache(maxsize=4)
@@ -81,78 +85,70 @@ def fetch_candidates(
     return [hit for hit in results if isinstance(hit, dict)]
 
 
-def rerank_and_pack_hits(
-    question: str,
-    hits: list[dict],
-    settings: Settings,
-    *,
-    top_k: int,
-    scoped_to_author: bool = False,
-) -> list[dict]:
-    """Cross-encoder rerank Data Hub hits with Voyage, enforcing thread & author diversity."""
+def _rerank_document(hit: dict) -> str:
+    """What the reranker scores: the creator's words first, then a little of what they answer.
+
+    A reply like "No, the opposite is true" only means something next to its parent, but
+    the parent must not carry the score, so it is clipped and placed after the creator.
+    """
+    own = str(hit.get("own_text") or hit.get("content") or "")[:MAX_POST_CHARS]
+    text = f"@{hit.get('author_handle', '')} ({_date_prefix(hit.get('published_at'))}): {own}"
+    context = str(hit.get("context") or "").strip()
+    if context:
+        text += f"\n\n{context[:RERANK_CONTEXT_CHARS]}"
+    return text
+
+
+def _interleave_by_creator(hits: list[dict]) -> list[dict]:
+    """Round-robin across creators (each in score order) so no single voice leads."""
+    queues: dict[str, list[dict]] = {}
+    for hit in hits:
+        key = str(hit.get("author_x_user_id") or hit.get("author_handle") or "")
+        queues.setdefault(key, []).append(hit)
+    ordered: list[dict] = []
+    while queues:
+        for key in list(queues):
+            ordered.append(queues[key].pop(0))
+            if not queues[key]:
+                del queues[key]
+    return ordered
+
+
+def rerank_hits(question: str, hits: list[dict], settings: Settings, *, max_posts: int) -> list[dict]:
+    """Every post the cross-encoder finds relevant, up to a loose context-budget ceiling.
+
+    No per-creator quota: agreement across creators is the synthesis model's call, and it
+    can only see agreement if every relevant post reaches it. Data Hub already collapsed
+    reposts, so the ceiling is only a guard on prompt size.
+    """
     if not hits:
         return []
-
-    documents = [
-        f"@{hit.get('author_handle', '')} ({_date_prefix(hit.get('published_at'))}): "
-        f"{str(hit.get('content') or '')[:MAX_POST_CHARS]}"
-        for hit in hits
-    ]
     result = voyage_client(settings.voyage_api_key).rerank(
         query=question,
-        documents=documents,
+        documents=[_rerank_document(hit) for hit in hits],
         model=settings.reranker_model,
-        top_k=min(len(hits), top_k * 2),
+        top_k=len(hits),
     )
     record_usage("voyage", settings.reranker_model, {"total_tokens": result.total_tokens})
-
-    threshold = settings.data_hub_rerank_threshold
-    max_per_thread = settings.data_hub_max_per_thread
-    effective_author_cap = top_k if scoped_to_author else settings.data_hub_max_per_author
-
-    selected: list[dict] = []
-    overflow: list[dict] = []
-    per_author: dict[str, int] = {}
-    per_thread: dict[str, int] = {}
-
-    for item in result.results:
-        if item.relevance_score < threshold:
-            continue
-        hit = {**hits[item.index], "relevance_score": float(item.relevance_score)}
-        thread_key = str(hit.get("head_tweet_id") or hit.get("id") or "")
-        if thread_key and per_thread.get(thread_key, 0) >= max_per_thread:
-            continue
-        author_key = str(hit.get("author_x_user_id") or hit.get("author_handle") or "")
-        if not author_key or per_author.get(author_key, 0) < effective_author_cap:
-            selected.append(hit)
-            if author_key:
-                per_author[author_key] = per_author.get(author_key, 0) + 1
-            if thread_key:
-                per_thread[thread_key] = per_thread.get(thread_key, 0) + 1
-            if len(selected) >= top_k:
-                return selected
-        else:
-            overflow.append(hit)
-
-    if len(selected) < top_k and overflow:
-        for hit in overflow:
-            thread_key = str(hit.get("head_tweet_id") or hit.get("id") or "")
-            if thread_key and per_thread.get(thread_key, 0) >= max_per_thread:
-                continue
-            selected.append(hit)
-            if thread_key:
-                per_thread[thread_key] = per_thread.get(thread_key, 0) + 1
-            if len(selected) >= top_k:
-                break
-
-    return selected
+    relevant = [
+        {**hits[item.index], "relevance_score": float(item.relevance_score)}
+        for item in result.results
+        if item.relevance_score >= settings.data_hub_rerank_threshold
+    ]
+    relevant.sort(key=lambda hit: -hit["relevance_score"])
+    return _interleave_by_creator(relevant[:max_posts])
 
 
 def hit_to_finding(hit: dict) -> dict[str, object]:
-    """Adapt a reranked Data Hub hit into the trace & synthesis finding shape."""
+    """Adapt a reranked Data Hub hit into the trace & synthesis finding shape.
+
+    The post's text is only the creator's own words; what it replies to or quotes rides
+    along as `context`, which synthesis shows but can never cite or credit to the creator.
+    """
     handle = str(hit.get("author_handle") or "").strip()
     url = str(hit.get("canonical_url") or "").strip()
-    content = str(hit.get("content") or "").strip()[:MAX_POST_CHARS]
+    content = str(hit.get("own_text") or hit.get("content") or "").strip()[:MAX_POST_CHARS]
+    context = str(hit.get("context") or "").strip()[:MAX_CONTEXT_CHARS]
     x_user_id = str(hit.get("author_x_user_id") or "").strip() or None
     published = _date_prefix(hit.get("published_at"))
     unit_type = str(hit.get("unit_type") or "post")
@@ -161,6 +157,8 @@ def hit_to_finding(hit: dict) -> dict[str, object]:
     post: dict[str, object] = {"url": url, "handle": handle, "text": content}
     if x_user_id:
         post["x_user_id"] = x_user_id
+    if context:
+        post["context"] = context
 
     finding: dict[str, object] = {
         "claim": content,
@@ -188,7 +186,13 @@ def format_posts_for_judge(findings: list[dict[str, object]]) -> str:
             handle = post.get("handle") or "unknown"
             date_str = finding.get("published_at") or ""
             header = f"@{handle} ({date_str})" if date_str else f"@{handle}"
-            blocks.append(f"{header}: {str(post.get('text') or '')[:1200]}")
+            block = f"{header}: {str(post.get('text') or '')[:1200]}"
+            if post.get("context"):
+                block += (
+                    "\n  (In reply to or quoting, not evidence: "
+                    f"{str(post['context'])[:JUDGE_CONTEXT_CHARS]})"
+                )
+            blocks.append(block)
         else:
             blocks.append(str(finding.get("claim") or "")[:1200])
     return "\n\n---\n\n".join(blocks)
@@ -202,7 +206,7 @@ def search_trusted_posts(
     search_queries: list[str],
     target_handles: list[str] | None,
     settings: Settings,
-    top_k: int,
+    max_posts: int,
 ) -> list[dict[str, object]]:
     """End-to-end Data Hub search + Voyage rerank returning trace/synthesis-ready findings."""
     scoped_handles = _normalize_handles(target_handles, allowed_handles)
@@ -225,11 +229,5 @@ def search_trusted_posts(
         author_handles=scoped_handles,
         settings=settings,
     )
-    ranked = rerank_and_pack_hits(
-        question,
-        hits,
-        settings,
-        top_k=top_k,
-        scoped_to_author=bool(scoped_handles),
-    )
+    ranked = rerank_hits(question, hits, settings, max_posts=max_posts)
     return [hit_to_finding(hit) for hit in ranked]
