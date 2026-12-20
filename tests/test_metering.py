@@ -12,6 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from health_agent.config import Settings
 from health_agent.graph import build_graph
+from health_agent.rag.retriever import clear_embedding_cache
 
 XAI_USAGE = {
     "input_tokens": 24, "input_tokens_details": {"cached_tokens": 5},
@@ -25,10 +26,31 @@ XAI_USAGE = {
 
 @pytest.fixture
 def run_turn(monkeypatch):
+    clear_embedding_cache()
+
     def response(self, request):
         if request.url.host == "cdn.syndication.twimg.com":
             return httpx.Response(200, json={
                 "text": "source", "user": {"screen_name": "author", "id_str": "10"},
+            })
+        if request.url.host == "data-hub.test":
+            assert request.url.path == "/v1/search"
+            return httpx.Response(200, json={
+                "results": [{
+                    "id": "111:0",
+                    "content": "Magnesium supports sleep.",
+                    "canonical_url": "https://x.com/author/status/111",
+                    "author_x_user_id": "10",
+                    "author_handle": "author",
+                    "unit_type": "post",
+                    "list_slugs": ["root-cause:trusted"],
+                    "published_at": "2026-01-01T00:00:00Z",
+                    "head_tweet_id": "111",
+                    "tweet_ids": ["111"],
+                    "rrf_score": 0.03,
+                }],
+                "modes": ["vector", "keyword"],
+                "took_ms": 15,
             })
         assert request.url.path == "/v1/responses"
         return httpx.Response(200, json={
@@ -42,7 +64,6 @@ def run_turn(monkeypatch):
                         "title": "Post", "start_index": 0, "end_index": 1,
                     }], "text": json.dumps({
                         "findings": [{"claim": "source", "relevance": "why"}],
-                        "refined_queries": ["another query"],
                     }),
                 }],
             }],
@@ -51,7 +72,7 @@ def run_turn(monkeypatch):
     def claude(self, messages, **kwargs):
         system = messages[0].content
         if "prepare the user" in system:
-            text = '{"is_womens_health": true}'
+            text = '{"is_womens_health": true, "search_queries": ["another query"]}'
         elif "evaluating" in system:
             text = '{"sufficient": false}'
         else:
@@ -63,7 +84,7 @@ def run_turn(monkeypatch):
 
     def rerank(self, query, **kwargs):
         return SimpleNamespace(
-            total_tokens=10 if query == "source" else 50,
+            total_tokens=10 if query == "source" else 20,
             results=[SimpleNamespace(index=0, relevance_score=0.9)],
         )
 
@@ -75,12 +96,19 @@ def run_turn(monkeypatch):
     monkeypatch.setattr(voyageai.Client, "embed", embed)
     monkeypatch.setattr(voyageai.Client, "rerank", rerank)
     graph = build_graph(
-        Settings(xai_api_key="test", anthropic_api_key="test", voyage_api_key="test",
-                 database_url=""),
+        Settings(
+            xai_api_key="test",
+            anthropic_api_key="test",
+            voyage_api_key="test",
+            data_hub_url="https://data-hub.test",
+            data_hub_api_key="dh-test",
+            database_url="",
+        ),
         checkpointer=InMemorySaver(),
     )
 
     def run(settings=None):
+        clear_embedding_cache()
         current = build_graph(settings) if settings else graph
         return current.invoke(
             {"messages": [HumanMessage(content="test")]},
@@ -100,35 +128,33 @@ def test_claude_records_in_a_checkpoint_are_limited_to_the_latest_turn(run_turn)
         assert all(row["usage"]["input_token_details"]["cache_read"] == 10 for row in rows)
 
 
-def test_parallel_xai_searches_preserve_raw_usage_missing_from_langchain(run_turn):
+def test_unrestricted_xai_search_preserves_raw_usage_missing_from_langchain(run_turn):
     state = run_turn()
     rows = [row for row in state["usage_records"] if row["provider"] == "xai"]
-    assert sorted(row["node"] for row in rows) == [
-        "trusted_grok_search", "unrestricted_grok_search", "womens_health_grok_search"
-    ]
-    for row in rows:
-        assert row["model"] == "grok-4.3"
-        assert row["usage"] == XAI_USAGE
+    assert [row["node"] for row in rows] == ["unrestricted_grok_search"]
+    assert rows[0]["model"] == "grok-4.3"
+    assert rows[0]["usage"] == XAI_USAGE
 
 
-def test_xai_missing_usage_still_counts_executed_searches(run_turn, monkeypatch):
+def test_xai_missing_usage_still_counts_executed_search(run_turn, monkeypatch):
     from health_agent.pricing import price_usage
 
     monkeypatch.setattr("tests.test_metering.XAI_USAGE", None)
     rows = [r for r in run_turn()["usage_records"] if r["provider"] == "xai"]
-    assert price_usage(rows)["upstream_cost_micro_usd"] == 15_000
+    assert price_usage(rows)["upstream_cost_micro_usd"] == 5_000
 
 
-def test_voyage_matches_are_metered_in_each_x_search_worker(run_turn):
+def test_voyage_embeddings_and_reranks_are_metered_across_branches(run_turn):
     state = run_turn()
     assert state["trusted_search_findings"][0]["posts"][0]["x_user_id"] == "10"
     assert sorted(
         (r["node"], r["model"], r["usage"]["total_tokens"])
         for r in state["usage_records"] if r["provider"] == "voyage"
     ) == [
-        ("trusted_grok_search", "rerank-2.5", 10),
+        ("classify_womens_health", "voyage-4-large", 7),
+        ("trusted_search", "rerank-2.5", 20),
         ("unrestricted_grok_search", "rerank-2.5", 10),
-        ("womens_health_grok_search", "rerank-2.5", 10),
+        ("womens_health_search", "rerank-2.5", 20),
     ]
 
 
@@ -141,7 +167,10 @@ def test_matching_calls_already_sent_are_counted_even_if_the_post_budget_expires
 
     monkeypatch.setattr(voyageai.Client, "rerank", slow_rerank)
     monkeypatch.setattr("health_agent.x_posts.POSTS_BUDGET_S", 0.2)
-    rows = [r for r in run_turn()["usage_records"] if r["provider"] == "voyage"]
+    rows = [
+        r for r in run_turn()["usage_records"]
+        if r["provider"] == "voyage" and r["model"] == "rerank-2.5"
+    ]
     assert [row["usage"]["total_tokens"] for row in rows] == [17, 17, 17]
 
 
@@ -151,18 +180,17 @@ def test_full_run_meters_each_query_reranking_and_judgment(
     from health_agent.rag.ingest import ingest_resources
 
     settings = Settings(
-        voyage_api_key="test", xai_api_key="test", anthropic_api_key="test",
+        voyage_api_key="test",
+        xai_api_key="test",
+        anthropic_api_key="test",
+        data_hub_url="https://data-hub.test",
+        data_hub_api_key="dh-test",
         resources_dir=tmp_resources,
     )
     ingest_resources(settings)
     state = run_turn(settings)
     rows = state["usage_records"]
     assert any(r["node"] == "sufficiency_gate" and r["model"] == "claude-sonnet-5" for r in rows)
-    assert sorted(
-        (r["node"], r["model"], r["usage"]["total_tokens"])
-        for r in rows if r["node"].startswith("rag_")
-    ) == [
-        ("rag_merge", "rerank-2.5", 50),
-        ("rag_retrieve_base", "voyage-4-large", 7),
-        ("rag_retrieve_enrich", "voyage-4-large", 7),
-    ]
+    assert any(r["node"] == "rag_merge" and r["model"] == "rerank-2.5" for r in rows)
+    assert any(r["node"] == "trusted_search" and r["model"] == "rerank-2.5" for r in rows)
+    assert any(r["node"] == "classify_womens_health" and r["model"] == "voyage-4-large" for r in rows)

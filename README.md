@@ -7,7 +7,7 @@ A LangGraph health agent that answers wellness questions using four kinds of evi
 3. trusted women's-health X accounts (only for women's-health questions)
 4. unrestricted X search (only when the first three are not enough)
 
-Claude writes the final answer. Grok searches X. Voyage AI handles embeddings and reranking. Postgres with pgvector stores the chunks and the conversation checkpoints. The chat UI lives in [root-cause-frontend](https://github.com/Mumbo-Jumbo-3/root-cause-frontend).
+Claude writes the final answer. Data Hub searches the 14 tracked X accounts (with Voyage cross-encoder reranking); Grok handles unrestricted X search when evidence is thin. Voyage AI handles embeddings and reranking. Postgres with pgvector stores the archive chunks and conversation checkpoints. The chat UI lives in [root-cause-frontend](https://github.com/Mumbo-Jumbo-3/root-cause-frontend).
 
 <!-- TODO: 30-second demo GIF: ask a question, watch the phases stream, read the answer -->
 
@@ -17,8 +17,8 @@ Claude writes the final answer. Grok searches X. Voyage AI handles embeddings an
 graph TD;
 	__start__([<p>__start__</p>]):::first
 	classify_womens_health(classify_womens_health)
-	trusted_grok_search(trusted_grok_search)
-	womens_health_grok_search(womens_health_grok_search)
+	trusted_search(trusted_search)
+	womens_health_search(womens_health_search)
 	unrestricted_grok_search(unrestricted_grok_search)
 	rag_retrieve_base(rag_retrieve_base)
 	rag_retrieve_enrich(rag_retrieve_enrich)
@@ -29,17 +29,17 @@ graph TD;
 	__start__ --> classify_womens_health;
 	classify_womens_health -. conversational .-> claude_synthesize;
 	classify_womens_health -. research .-> rag_retrieve_base;
-	classify_womens_health -. research .-> trusted_grok_search;
-	classify_womens_health -. research .-> womens_health_grok_search;
+	classify_womens_health -. research .-> rag_retrieve_enrich;
+	classify_womens_health -. research .-> trusted_search;
+	classify_womens_health -. research .-> womens_health_search;
 	rag_merge --> sufficiency_gate;
 	rag_retrieve_base --> rag_merge;
 	rag_retrieve_enrich --> rag_merge;
 	sufficiency_gate -. sufficient .-> claude_synthesize;
 	sufficiency_gate -. insufficient .-> unrestricted_grok_search;
-	trusted_grok_search --> rag_retrieve_enrich;
-	trusted_grok_search --> sufficiency_gate;
+	trusted_search --> sufficiency_gate;
 	unrestricted_grok_search --> claude_synthesize;
-	womens_health_grok_search --> sufficiency_gate;
+	womens_health_search --> sufficiency_gate;
 	claude_synthesize --> __end__;
 ```
 
@@ -49,11 +49,10 @@ The diagram comes from the compiled graph (only the edge labels were added by ha
 ANTHROPIC_API_KEY=x XAI_API_KEY=x uv run python -c "from health_agent.config import Settings; from health_agent.graph import build_graph; print(build_graph(Settings()).get_graph().draw_mermaid())"
 ```
 
-- **Follow-ups and routing.** Research only sees one question, so a Claude Haiku 5.5 call first rewrites a follow-up to stand alone, using the last few turns: "what dose?" after a question about magnesium for sleep becomes a question about magnesium dosing for sleep. Every search, the reranker and the judge use that question. The same call classifies each turn as `conversational` or `research`: in the web chat, pure greetings, thanks, small talk, or explicit reformatting/summarization follow-ups ("turn that into a checklist") skip all search, RAG and judging and go straight to Haiku 5.5 with no research trace or creator share. Any health question or follow-up (and any classifier error) fails safe to `research`, and external agent calls (`/v1/ask`, MCP) always force `research`.
-- **Fan-out.** The classifier also flags women's-health questions. Base RAG, trusted X search (`grok-4.3`, `low` effort) and women's-health X search then run in parallel. The women's-health search is skipped for other questions.
-- **Enrichment.** Besides its findings, trusted X search returns rewritten queries. Those queries run a second RAG pass (with batched Voyage embeddings and bounded parallel Postgres queries over an HNSW cosine index), which pulls in archive material the user's wording would have missed.
-- **Merge.** The base and enriched results are combined with reciprocal rank fusion, reranked against the original question with Voyage `rerank-2.5`, and source-diversity packed (top 12 chunks, at most 5 per source before overflow backfill).
-- **Gate.** If every consulted branch succeeded and reranked evidence is already strong (at least 6 archive chunks, 3+ scoring ≥ 0.65, 2+ trusted X findings, and women's-health findings when flagged), the gate fast-passes without an LLM call. Otherwise a Claude Sonnet 5 judge reads the evidence and decides whether it is enough. If not, unrestricted X search (`grok-4.3`, `medium` effort) runs before synthesis.
+- **Follow-ups, routing, and query expansion.** Research only sees one question, so a Claude Haiku 5.5 call first rewrites a follow-up to stand alone, using the last few turns: "what dose?" after a question about magnesium for sleep becomes a question about magnesium dosing for sleep. The same call classifies `conversational` vs. `research`, flags women's-health questions, generates 3 distinct short `search_queries`, and detects explicitly named tracked creators (`target_handles`). For `research` turns it pre-warms the shared Voyage `voyage-4-large` embedding cache once for both the archive and Data Hub.
+- **Parallel fan-out.** Base RAG, enriched RAG (using the expanded `search_queries`), trusted X search (`data-hub` `root-cause:trusted` + Voyage `rerank-2.5` with creator/thread diversity caps), and women's-health X search (`data-hub` `root-cause:womens-health`, skipped unless flagged) all run in parallel.
+- **Merge.** The base and enriched archive results are combined with reciprocal rank fusion, reranked against the original question with Voyage `rerank-2.5`, and source-diversity packed (top 12 chunks, at most 5 per source before overflow backfill).
+- **Gate.** If every consulted branch succeeded and reranked evidence is already strong (at least 6 archive chunks, 3+ scoring ≥ 0.65, 2+ trusted X posts scoring ≥ 0.50, and women's-health posts when flagged), the gate fast-passes without an LLM call. Otherwise a Claude Sonnet 5 judge reads the evidence and decides whether it is enough. If not (or if Data Hub errors), unrestricted X search (`grok-4.3`, `medium` effort) runs before synthesis.
 - **Synthesis.** Claude Sonnet 5.5 (with `thinking: between_tools` so responses stream immediately without pre-response thinking latency) writes one integrated answer using up to the last 8 prior messages for context, ranking evidence by source and noting any channel that came back empty or failed. Each archive chunk and X finding goes in as a citable document, so the answer carries native Claude citations back to the exact passage.
 
 Each node reports `started` / `completed` phase events, so the UI can show progress while the answer is being prepared. Completed events carry a `detail` payload (findings, posts read, refined queries, ranked documents, the judge's reason) that the UI shows inside each step. The same events, plus the answer's citations, are saved on the answer message, so reloaded threads and share links show the full research trace.

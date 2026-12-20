@@ -102,6 +102,10 @@ def finding_items(findings: list[dict[str, object]], prefix: str) -> list[dict[s
             "source_urls": urls,
             "handles": handles,
         }
+        if isinstance(finding.get("score"), (int, float)):
+            item["score"] = round(float(finding["score"]), 4)
+        if isinstance(finding.get("published_at"), str) and finding["published_at"]:
+            item["published_at"] = finding["published_at"]
         if finding.get("matched"):
             # Linked by text similarity (x_posts), not cited by Grok itself.
             item["matched"] = True
@@ -249,27 +253,35 @@ def phase_event(
 def finding_document(
     item: dict[str, object], channel: str, post: dict | None
 ) -> dict[str, object]:
-    """A citable Claude document for one X finding.
+    """A citable Claude document for one X post or finding.
 
-    The source posts' own text is what gets cited, with Grok's claim as context. A
-    finding whose posts couldn't be fetched falls back to citing the claim.
+    Direct Data Hub posts carry the post's own text without a synthetic summary;
+    unrestricted Grok findings include Grok's summary and relevance as context.
     """
     handles = item.get("handles") or []
     title = channel + (f" — {', '.join('@' + h for h in handles)}" if handles else "")  # type: ignore[union-attr]
-    why = f"Why it matters: {item['relevance']}"
+    relevance = str(item.get("relevance") or "").strip()
+    why = f"Why it matters: {relevance}" if relevance else ""
+    context: str | None = None
     if post:
         title = f"{channel} — @{post['handle']}"
         data = f"@{post['handle']}: {post['text']}"
-        context = f"Summary: {item['claim']}\n{why}"
+        if why:
+            context = f"Summary: {item['claim']}\n{why}"
+        elif item.get("published_at"):
+            context = f"Posted {item['published_at']}"
     else:
-        data, context = str(item["claim"]), why
-    return {
+        data = str(item["claim"])
+        context = why or None
+    document: dict[str, object] = {
         "type": "document",
         "source": {"type": "text", "media_type": "text/plain", "data": data},
         "title": title,
-        "context": context,
         "citations": {"enabled": True},
     }
+    if context:
+        document["context"] = context
+    return document
 
 
 def archive_document(info: dict[str, object]) -> dict[str, object]:

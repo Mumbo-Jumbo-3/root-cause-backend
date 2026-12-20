@@ -39,13 +39,22 @@ class Settings(BaseSettings):
     voyage_api_key: str = ""
     anthropic_api_key: str = ""
     xai_api_key: str = ""
+    data_hub_url: str = ""
+    data_hub_api_key: str = ""
+    data_hub_trusted_list: str = "root-cause:trusted"
+    data_hub_womens_health_list: str = "root-cause:womens-health"
+    data_hub_timeout_seconds: float = Field(default=10.0, gt=0)
+    data_hub_fetch_limit: int = Field(default=50, ge=1, le=100)
+    data_hub_trusted_top_k: int = Field(default=12, ge=1, le=50)
+    data_hub_womens_health_top_k: int = Field(default=8, ge=1, le=50)
+    data_hub_rerank_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    data_hub_max_per_author: int = Field(default=4, ge=1)
+    data_hub_max_per_thread: int = Field(default=2, ge=1)
     database_url: str = ""
     # Direct (non-pooled) connection for migrations; falls back to database_url.
     database_url_unpooled: str = ""
 
-    trusted_xai_model: str = "grok-4.3"
     unrestricted_xai_model: str = "grok-4.3"
-    trusted_xai_reasoning_effort: str = "low"
     unrestricted_xai_reasoning_effort: str = "medium"
     anthropic_synthesis_model: str = "claude-sonnet-5-5"
     anthropic_conversational_model: str = "claude-haiku-5-5"

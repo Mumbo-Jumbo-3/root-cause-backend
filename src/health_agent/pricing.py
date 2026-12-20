@@ -36,7 +36,6 @@ def unpriced_models(settings) -> list[str]:
         (ANTHROPIC, settings.anthropic_classifier_model),
         (VOYAGE, settings.embedding_model),
         (VOYAGE, settings.reranker_model),
-        (XAI, settings.trusted_xai_model),
         (XAI, settings.unrestricted_xai_model),
     ]
     return sorted({model for table, model in configured if model not in table})

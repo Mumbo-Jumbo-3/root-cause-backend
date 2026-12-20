@@ -13,6 +13,8 @@ class AgentState(TypedDict):
     # The latest message, rewritten to stand alone when it is a follow-up; what research uses.
     question: str
     is_womens_health: bool
+    # Tracked creator handles explicitly named by the user (e.g. "What does Grimhood say...").
+    target_handles: list[str]
     # Set on every run's input: agent runs always research, so the classifier can't route
     # them to an uncited conversational reply.
     research_only: bool

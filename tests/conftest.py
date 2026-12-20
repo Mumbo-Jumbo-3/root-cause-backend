@@ -11,6 +11,14 @@ from sqlalchemy.engine import make_url
 from alembic import command
 from health_agent.config import Settings
 from health_agent.db import get_engine, get_session_factory
+from health_agent.rag.retriever import clear_embedding_cache
+
+
+@pytest.fixture(autouse=True)
+def _reset_embedding_cache():
+    clear_embedding_cache()
+    yield
+    clear_embedding_cache()
 
 
 @pytest.fixture

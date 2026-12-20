@@ -1,6 +1,8 @@
 import copy
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from threading import Lock
 
 import numpy as np
 from langchain_core.documents import Document
@@ -12,6 +14,18 @@ from health_agent.db import AgentResourceChunk, get_session_factory
 from health_agent.db.models import EMBEDDING_DIMENSIONS
 from health_agent.metering import record_usage
 from health_agent.models import voyage_client
+
+
+# Small bounded cache so query embeddings computed once in the classifier are reused across
+# parallel archive RAG and Data Hub branches without storing 1024-dim vectors in checkpoints.
+_EMBED_CACHE_MAX = 256
+_embed_cache: OrderedDict[tuple[str, str, str], list[float]] = OrderedDict()
+_embed_cache_lock = Lock()
+
+
+def clear_embedding_cache() -> None:
+    with _embed_cache_lock:
+        _embed_cache.clear()
 
 
 def _embed_queries(queries: list[str], settings: Settings) -> list[list[float]]:
@@ -26,8 +40,37 @@ def _embed_queries(queries: list[str], settings: Settings) -> list[list[float]]:
     return result.embeddings
 
 
+def embed_queries_cached(queries: list[str], settings: Settings) -> list[list[float]]:
+    """Return query embeddings, fetching only uncached queries in one batched Voyage call."""
+    if not queries:
+        return []
+    results: list[list[float] | None] = [None] * len(queries)
+    missing: list[tuple[int, str, tuple[str, str, str]]] = []
+    with _embed_cache_lock:
+        for idx, query in enumerate(queries):
+            key = (settings.voyage_api_key, settings.embedding_model, query)
+            cached = _embed_cache.get(key)
+            if cached is not None:
+                _embed_cache.move_to_end(key)
+                results[idx] = cached
+            else:
+                missing.append((idx, query, key))
+
+    if missing:
+        fetched = _embed_queries([q for _, q, _ in missing], settings)
+        with _embed_cache_lock:
+            for (idx, _, key), vector in zip(missing, fetched):
+                _embed_cache[key] = vector
+                _embed_cache.move_to_end(key)
+                while len(_embed_cache) > _EMBED_CACHE_MAX:
+                    _embed_cache.popitem(last=False)
+                results[idx] = vector
+
+    return [vec for vec in results if vec is not None]
+
+
 def _embed_query(query: str, settings: Settings) -> list[float]:
-    return _embed_queries([query], settings)[0]
+    return embed_queries_cached([query], settings)[0]
 
 
 def _chunk_to_document(chunk: AgentResourceChunk) -> Document:
@@ -378,7 +421,7 @@ def _retrieve_legacy(queries: list[str], settings: Settings) -> list[Document]:
     query_weight_divisor = max(len(queries), 1)
     precomputed_embeddings: list[list[float] | None] = [None] * len(queries)
     if len(queries) > 1 and settings.database_url.strip():
-        precomputed_embeddings = _embed_queries(queries, settings)
+        precomputed_embeddings = embed_queries_cached(queries, settings)
 
     def _run_vector(query: str, embedding: list[float] | None) -> list[Document]:
         if embedding is not None:
@@ -412,7 +455,7 @@ def _retrieve_hybrid_v2(queries: list[str], settings: Settings) -> list[Document
     # Batch query embeddings into a single Voyage request when expanding across multiple queries.
     precomputed_embeddings: list[list[float] | None] = [None] * len(queries)
     if len(queries) > 1 and settings.database_url.strip():
-        precomputed_embeddings = _embed_queries(queries, settings)
+        precomputed_embeddings = embed_queries_cached(queries, settings)
 
     def _run_vector(query: str, embedding: list[float] | None) -> list[Document]:
         if embedding is not None:

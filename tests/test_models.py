@@ -4,19 +4,8 @@ from health_agent.models import (
     get_claude_conversational_model,
     get_claude_judge_model,
     get_claude_synthesis_model,
-    get_trusted_grok_model,
     get_unrestricted_grok_model,
 )
-
-
-def test_trusted_grok_model():
-    settings = Settings(xai_api_key="test-key")
-    model = get_trusted_grok_model(settings)
-    from langchain_xai import ChatXAI
-
-    assert isinstance(model, ChatXAI)
-    assert model.disable_streaming == "tool_calling"
-    assert model.reasoning == {"effort": "low"}
 
 
 def test_unrestricted_grok_model():

@@ -12,16 +12,17 @@ from pydantic import BaseModel, Field, field_validator
 
 from health_agent.attribution import citation_weights, cited_sources
 from health_agent.config import Settings
+from health_agent.data_hub import format_posts_for_judge, search_trusted_posts
 from health_agent.metering import ensure_search_usage, metered, record_usage
 from health_agent.models import (
     get_claude_classifier_model,
     get_claude_conversational_model,
     get_claude_judge_model,
     get_claude_synthesis_model,
-    get_trusted_grok_model,
     get_unrestricted_grok_model,
 )
 from health_agent.rag.retriever import (
+    embed_queries_cached,
     reciprocal_rank_fusion,
     rerank_documents,
     retrieve_documents,
@@ -65,6 +66,7 @@ FAST_GATE_MIN_DOCS = 6
 FAST_GATE_MIN_STRONG_DOCS = 3
 FAST_GATE_STRONG_SCORE = 0.65
 FAST_GATE_MIN_FINDINGS = 2
+FAST_GATE_STRONG_POST_SCORE = 0.50
 
 SYNTHESIS_FALLBACK_TEXT = (
     "I wasn't able to assemble a complete answer from the evidence I gathered. "
@@ -116,16 +118,7 @@ class SearchFinding(BaseModel):
         return value
 
 
-class TrustedSearchAnalysis(BaseModel):
-    findings: list[SearchFinding] = Field(default_factory=list)
-    refined_queries: list[str] = Field(default_factory=list)
-
-
 class UnrestrictedSearchAnalysis(BaseModel):
-    findings: list[SearchFinding] = Field(default_factory=list)
-
-
-class WomensHealthSearchAnalysis(BaseModel):
     findings: list[SearchFinding] = Field(default_factory=list)
 
 
@@ -133,6 +126,8 @@ class QuestionAnalysis(BaseModel):
     is_womens_health: bool = False
     standalone_question: str = ""
     route: Literal["conversational", "research"] = ROUTE_RESEARCH
+    search_queries: list[str] = Field(default_factory=list)
+    target_handles: list[str] = Field(default_factory=list)
 
     @field_validator("route", mode="before")
     @classmethod
@@ -140,6 +135,17 @@ class QuestionAnalysis(BaseModel):
         if isinstance(value, str) and value.strip().lower() == ROUTE_CONVERSATIONAL:
             return ROUTE_CONVERSATIONAL
         return ROUTE_RESEARCH
+
+    @field_validator("search_queries", "target_handles", mode="before")
+    @classmethod
+    def _coerce_string_list(cls, value):
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value] if value.strip() else []
+        if isinstance(value, list):
+            return [str(v) for v in value if isinstance(v, str) and v.strip()]
+        return []
 
 
 def _bounded_history(messages: list) -> list:
@@ -167,6 +173,13 @@ def _has_strong_evidence(state: AgentState) -> bool:
     findings = state.get("trusted_search_findings") or []
     if len(findings) < FAST_GATE_MIN_FINDINGS:
         return False
+    scored_findings = [
+        float(f["score"]) for f in findings if isinstance(f.get("score"), (int, float))
+    ]
+    if scored_findings:
+        strong_posts = sum(1 for score in scored_findings if score >= FAST_GATE_STRONG_POST_SCORE)
+        if strong_posts < FAST_GATE_MIN_FINDINGS:
+            return False
     merged_docs = state.get("merged_rag_docs") or []
     if len(merged_docs) < FAST_GATE_MIN_DOCS:
         return False
@@ -326,7 +339,6 @@ def _format_rag_context(docs: list[Document]) -> str:
 
 
 def build_graph(settings: Settings, checkpointer=None):
-    trusted_grok = get_trusted_grok_model(settings)
     unrestricted_grok = get_unrestricted_grok_model(settings)
     claude = get_claude_synthesis_model(settings)
     conversational_claude = get_claude_conversational_model(settings)
@@ -336,27 +348,11 @@ def build_graph(settings: Settings, checkpointer=None):
     womens_health_accounts = ", ".join(
         f"@{a}" for a in settings.womens_health_x_accounts
     )
-
-    trusted_search_system = f"""You are a knowledgeable health and wellness assistant.
-Use X Search results to answer the user's question while prioritizing these trusted
-accounts: {accounts}. Keep tool searches focused and minimal, and always run at least
-one X Search tool call before answering.
-
-Return ONLY a JSON object with:
-- "findings": 3-5 focused, high-signal objects (at most 6) grounded in relevant posts from
-  those accounts. Each finding must include:
-  - "claim": a specific, non-duplicative, evidence-grounded point
-  - "source_urls": an array of exact X post URLs supporting the claim
-  - "relevance": why this finding matters for the user's question
-- "refined_queries": 3-4 short natural-language queries (each <=10 words) for a
-  wellness RAG library. Each query must focus on ONE distinct angle of the
-  user's question (avoid stacking unrelated keywords in a single query) and the
-  set should cover different facets rather than paraphrasing each other.
-
-Use [] for "source_urls" if exact post URLs are unavailable. Never infer,
-reconstruct, or fabricate URLs. Include at most 3 URLs per finding.
-
-Do not include any text outside the JSON object."""
+    tracked_handles = {
+        h.strip().lstrip("@").lower(): h.strip().lstrip("@")
+        for h in (*settings.trusted_x_accounts, *settings.womens_health_x_accounts)
+        if h.strip()
+    }
 
     unrestricted_search_system = """You are a knowledgeable health and wellness assistant.
 Use unrestricted X Search results to answer the user's question. Always run at least one
@@ -375,29 +371,11 @@ reconstruct, or fabricate URLs. Include at most 3 URLs per finding.
 
 Do not include any text outside the JSON object."""
 
-    womens_health_search_system = f"""You are a knowledgeable women's health assistant.
-Use X Search results to answer the user's question, prioritizing these trusted
-women's-health accounts: {womens_health_accounts}. Keep tool searches focused and minimal,
-and always run at least one X Search tool call before answering.
-
-Focus on aspects specific to female physiology, pregnancy, postpartum,
-breastfeeding, fertility, menstrual/hormonal cycles, or motherhood as
-relevant to the question.
-
-Return ONLY a JSON object with:
-- "findings": 3-5 focused, high-signal objects (at most 6) grounded in relevant posts from
-  those accounts. Each finding must include:
-  - "claim": a specific, non-duplicative, evidence-grounded point
-  - "source_urls": an array of exact X post URLs supporting the claim
-  - "relevance": why this finding matters for the user's question
-
-Use [] for "source_urls" if exact post URLs are unavailable. Never infer,
-reconstruct, or fabricate URLs. Include at most 3 URLs per finding.
-
-Do not include any text outside the JSON object."""
-
-    classifier_system = """You prepare the user's latest question for research. The
+    classifier_system = f"""You prepare the user's latest question for research. The
 conversation so far may come before it.
+
+Tracked trusted accounts: {accounts}
+Tracked women's-health accounts: {womens_health_accounts}
 
 1. "standalone_question": rewrite the latest question so it can be researched with no
    access to the conversation. Resolve references ("it", "that dose", "what about for
@@ -406,7 +384,7 @@ conversation so far may come before it.
    unchanged. Do not answer it.
 2. "is_womens_health": whether the standalone question is specifically related to
    female physiology, pregnancy, postpartum, breastfeeding, fertility, menstrual or
-   hormonal cycles, menopause, or motherhood. General health questions that apply to
+   hormonal cycles, PCOS, menopause, or motherhood. General health questions that apply to
    both sexes are NOT women's-health-specific.
 3. "route": choose one of:
    - "conversational": ONLY pure greetings, thanks, small talk, OR explicit requests to
@@ -416,8 +394,15 @@ conversation so far may come before it.
      When in doubt, ALWAYS choose "research".
    - "research": any health, nutrition, supplement, symptom, mechanism, dosage, safety,
      comparison, or clarification question that could benefit from cited evidence.
+4. "search_queries": for "research" questions, 3 short, distinct search queries (2-6 words
+   each) covering different facets, mechanisms, or key terms of the question (suitable for
+   both vector and keyword search across the archive and creator posts). Empty array [] for
+   "conversational".
+5. "target_handles": array of handles from the tracked lists ONLY IF the user explicitly
+   asks about a specific creator (e.g. "What does Grimhood recommend..."). Empty array []
+   otherwise.
 
-Return ONLY a JSON object: {"standalone_question": "...", "is_womens_health": false, "route": "research"}.
+Return ONLY a JSON object: {{"standalone_question": "...", "is_womens_health": false, "route": "research", "search_queries": ["..."], "target_handles": []}}.
 Do not include any text outside the JSON object."""
 
     conversational_system = """You are a knowledgeable health and wellness assistant.
@@ -428,18 +413,18 @@ Disclaimers are provided elsewhere. Do not mention internal implementation detai
     synthesis_system = """You are a knowledgeable health and wellness assistant.
 Evidence is attached as documents from up to four channels:
 1. A curated research archive (titles name the source work and author)
-2. Trusted X accounts
+2. Trusted X accounts (individual posts, threads, or replies with parent context)
 3. Trusted women's-health X accounts (only present for women's-health questions)
 4. Broader X search (may be absent)
 
-Each X document holds one source post. Its context summarizes the finding
-and why it matters. Ground claims in what the posts say, not in the summary, and use
-posts as evidence, not as prose to repeat verbatim. A document with no posts holds only
-the summary, because its posts were unavailable.
+Each X document holds one source post (or, for broader X search if posts were unavailable,
+a search summary). Ground claims directly in what the posts say rather than any summary,
+and use posts as evidence rather than repeating them verbatim.
 Write a comprehensive, practical response that prioritizes those sources in that order.
 Ground specific claims in the attached documents so they carry citations. Do not write
 your own reference numbers, footnotes, or sources list; citations are attached automatically.
-If evidence conflicts, prefer the higher-priority source and briefly explain the conflict.
+If evidence conflicts (including across creators), prefer the higher-priority source and
+briefly explain the conflict.
 If a channel is empty or failed, briefly note that its evidence was limited or unavailable.
 If a channel was not consulted (women's-health or unrestricted), do not mention it at all.
 Keep the response integrated rather than source-separated, but include a brief hierarchy note
@@ -453,8 +438,7 @@ the user's health question.
 Given:
 - The user's question
 - Retrieved RAG documents from the curated research archive
-- Structured findings from trusted X accounts, each with the text of the posts it
-  rests on where available ("posts"); weigh what the posts say over the claim
+- Relevant posts from trusted X accounts (and women's-health accounts when applicable)
 
 Return ONLY a JSON object with:
 - "sufficient": boolean — true if the evidence is specific, on-topic, and comprehensive
@@ -493,8 +477,33 @@ Do not include any text outside the JSON object."""
             # A first message is researched verbatim; only follow-ups are rewritten.
             question = (transcript and result.standalone_question.strip()) or latest
             route = ROUTE_RESEARCH if state.get("research_only") else result.route
+            search_queries = (
+                _normalize_queries(result.search_queries[:4], question)
+                if route == ROUTE_RESEARCH
+                else []
+            )
+            target_handles = [
+                tracked_handles[key]
+                for raw_handle in result.target_handles
+                if (key := raw_handle.strip().lstrip("@").lower()) in tracked_handles
+            ]
+            # Deduplicate preserving order.
+            target_handles = list(dict.fromkeys(target_handles))
             if question != latest:
                 logger.info("Researching follow-up %r as %r", latest, question)
+
+            # Pre-warm the shared embedding cache once for both archive RAG and Data Hub
+            # when both Voyage and at least one vector backend are configured.
+            if (
+                route == ROUTE_RESEARCH
+                and settings.voyage_api_key.strip()
+                and (settings.database_url.strip() or settings.data_hub_url.strip())
+            ):
+                try:
+                    embed_queries_cached(_normalize_queries([question, *search_queries], question)[:8], settings)
+                except Exception:
+                    logger.debug("Pre-warming query embeddings failed; retrieval nodes will retry", exc_info=True)
+
             _emit_phase(
                 "classify_womens_health",
                 "completed",
@@ -509,6 +518,8 @@ Do not include any text outside the JSON object."""
                 "is_womens_health": result.is_womens_health,
                 "question": question,
                 "route": route,
+                "trusted_refined_queries": search_queries,
+                "target_handles": target_handles,
             }
             if route == ROUTE_CONVERSATIONAL:
                 update.update(
@@ -516,6 +527,7 @@ Do not include any text outside the JSON object."""
                         "trusted_search_findings": [],
                         "trusted_search_response": "",
                         "trusted_refined_queries": [],
+                        "target_handles": [],
                         "trusted_search_status": STATUS_SKIPPED,
                         "womens_health_search_findings": [],
                         "womens_health_search_response": "",
@@ -547,9 +559,11 @@ Do not include any text outside the JSON object."""
                 "is_womens_health": False,
                 "question": latest,
                 "route": ROUTE_RESEARCH,
+                "trusted_refined_queries": [latest],
+                "target_handles": [],
             }
 
-    def womens_health_grok_search(state: AgentState):
+    def womens_health_search(state: AgentState):
         if not state.get("is_womens_health"):
             return {
                 **_complete_phase("womens_health_search", {"status": STATUS_SKIPPED}),
@@ -560,61 +574,33 @@ Do not include any text outside the JSON object."""
 
         _emit_phase("womens_health_search", "started")
         question = state["question"]
-        search_llm = trusted_grok.with_config({"tags": ["nostream"]}).bind(
-            tools=[
-                {
-                    "type": "x_search",
-                    "allowed_x_handles": settings.womens_health_x_accounts,
-                }
-            ]
-        )
+        search_queries = state.get("trusted_refined_queries") or [question]
+        target_handles = state.get("target_handles") or []
 
         try:
-            raw = search_llm.invoke(
-                [
-                    SystemMessage(content=womens_health_search_system),
-                    HumanMessage(content=question),
-                ]
+            findings = search_trusted_posts(
+                question,
+                list_slug=settings.data_hub_womens_health_list,
+                allowed_handles=settings.womens_health_x_accounts,
+                search_queries=search_queries,
+                target_handles=target_handles,
+                settings=settings,
+                top_k=settings.data_hub_womens_health_top_k,
             )
-            ensure_search_usage(settings.trusted_xai_model, raw)
-            content = _extract_raw_content(raw)
-            try:
-                parsed = _parse_json_content(content)
-            except json.JSONDecodeError:
-                logger.warning(
-                    "Women's-health Grok returned malformed JSON; using content fallback"
-                )
-                parsed = {
-                    "findings": _fallback_findings(
-                        content,
-                        "Malformed JSON fallback from women's-health X Search.",
-                    )
-                }
-
-            parsed = _coerce_findings_payload(
-                parsed,
-                "Legacy response fallback from women's-health X Search.",
-            )
-            result = WomensHealthSearchAnalysis(**parsed)
-            findings = _normalize_findings(result.findings)
-            cited_urls = grok_cited_urls(raw)
-            findings = filter_uncited_urls(findings, cited_urls)
-            posts = post_urls(cited_urls)
-            findings = attach_posts(findings, posts, settings)
-            cleaned_response = _format_findings(findings)
+            cleaned_response = format_posts_for_judge(findings)
             status = _findings_status(findings)
             return {
                 **_complete_phase(
                     "womens_health_search",
-                    {"status": status, "findings": len(findings), "posts": len(posts)},
-                    findings_detail(findings, "x-womens", posts=posts),
+                    {"status": status, "posts": len(findings)},
+                    findings_detail(findings, "x-womens"),
                 ),
                 "womens_health_search_findings": findings,
                 "womens_health_search_response": cleaned_response,
                 "womens_health_search_status": status,
             }
         except Exception:
-            logger.exception("Women's-health Grok search failed")
+            logger.exception("Women's-health Data Hub search failed")
             return {
                 **_complete_phase("womens_health_search", {"status": STATUS_ERROR}),
                 "womens_health_search_findings": [],
@@ -622,75 +608,40 @@ Do not include any text outside the JSON object."""
                 "womens_health_search_status": STATUS_ERROR,
             }
 
-    def trusted_grok_search(state: AgentState):
+    def trusted_search(state: AgentState):
         _emit_phase("trusted_search", "started")
         question = state["question"]
-        search_llm = trusted_grok.with_config({"tags": ["nostream"]}).bind(
-            tools=[
-                {
-                    "type": "x_search",
-                    "allowed_x_handles": settings.trusted_x_accounts,
-                }
-            ]
-        )
+        search_queries = state.get("trusted_refined_queries") or [question]
+        target_handles = state.get("target_handles") or []
 
         try:
-            raw = search_llm.invoke(
-                [
-                    SystemMessage(content=trusted_search_system),
-                    HumanMessage(content=question),
-                ]
+            findings = search_trusted_posts(
+                question,
+                list_slug=settings.data_hub_trusted_list,
+                allowed_handles=settings.trusted_x_accounts,
+                search_queries=search_queries,
+                target_handles=target_handles,
+                settings=settings,
+                top_k=settings.data_hub_trusted_top_k,
             )
-            ensure_search_usage(settings.trusted_xai_model, raw)
-            content = _extract_raw_content(raw)
-            try:
-                parsed = _parse_json_content(content)
-            except json.JSONDecodeError:
-                logger.warning("Trusted Grok returned malformed JSON; using content fallback")
-                parsed = {
-                    "findings": _fallback_findings(
-                        content,
-                        "Malformed JSON fallback from trusted-account X Search.",
-                    ),
-                    "refined_queries": [question],
-                }
-
-            parsed = _coerce_findings_payload(
-                parsed,
-                "Legacy response fallback from trusted-account X Search.",
-            )
-            result = TrustedSearchAnalysis(**parsed)
-            findings = _normalize_findings(result.findings)
-            cited_urls = grok_cited_urls(raw)
-            findings = filter_uncited_urls(findings, cited_urls)
-            posts = post_urls(cited_urls)
-            findings = attach_posts(findings, posts, settings)
-            cleaned_response = _format_findings(findings)
-            refined_queries = _normalize_queries(result.refined_queries, question)
+            cleaned_response = format_posts_for_judge(findings)
             status = _findings_status(findings)
             return {
                 **_complete_phase(
                     "trusted_search",
-                    {
-                        "status": status,
-                        "findings": len(findings),
-                        "posts": len(posts),
-                        "refined_queries": len(refined_queries),
-                    },
-                    findings_detail(findings, "x-trusted", refined_queries, posts),
+                    {"status": status, "posts": len(findings)},
+                    findings_detail(findings, "x-trusted", queries=search_queries),
                 ),
                 "trusted_search_findings": findings,
                 "trusted_search_response": cleaned_response,
-                "trusted_refined_queries": refined_queries,
                 "trusted_search_status": status,
             }
         except Exception:
-            logger.exception("Trusted Grok search failed")
+            logger.exception("Trusted Data Hub search failed")
             return {
                 **_complete_phase("trusted_search", {"status": STATUS_ERROR}),
                 "trusted_search_findings": [],
                 "trusted_search_response": "[]",
-                "trusted_refined_queries": [question],
                 "trusted_search_status": STATUS_ERROR,
             }
 
@@ -938,7 +889,7 @@ Do not include any text outside the JSON object."""
     def route_from_classifier(state: AgentState):
         if state.get("route") == ROUTE_CONVERSATIONAL:
             return "claude_synthesize"
-        return ["trusted_grok_search", "womens_health_grok_search", "rag_retrieve_base"]
+        return ["trusted_search", "womens_health_search", "rag_retrieve_base", "rag_retrieve_enrich"]
 
     def route_from_gate(state: AgentState) -> str:
         return "unrestricted_grok_search" if not state["sufficient"] else "claude_synthesize"
@@ -1128,8 +1079,8 @@ Do not include any text outside the JSON object."""
 
     graph = StateGraph(AgentState)
     graph.add_node("classify_womens_health", metered(classify_womens_health, reset=True))
-    graph.add_node("trusted_grok_search", metered(trusted_grok_search))
-    graph.add_node("womens_health_grok_search", metered(womens_health_grok_search))
+    graph.add_node("trusted_search", metered(trusted_search))
+    graph.add_node("womens_health_search", metered(womens_health_search))
     graph.add_node("unrestricted_grok_search", metered(unrestricted_grok_search))
     graph.add_node("rag_retrieve_base", metered(rag_retrieve_base))
     graph.add_node("rag_retrieve_enrich", metered(rag_retrieve_enrich))
@@ -1143,17 +1094,17 @@ Do not include any text outside the JSON object."""
         route_from_classifier,
         [
             "claude_synthesize",
-            "trusted_grok_search",
-            "womens_health_grok_search",
+            "trusted_search",
+            "womens_health_search",
             "rag_retrieve_base",
+            "rag_retrieve_enrich",
         ],
     )
 
-    graph.add_edge("trusted_grok_search", "rag_retrieve_enrich")
     graph.add_edge(["rag_retrieve_base", "rag_retrieve_enrich"], "rag_merge")
 
     graph.add_edge(
-        ["trusted_grok_search", "womens_health_grok_search", "rag_merge"],
+        ["trusted_search", "womens_health_search", "rag_merge"],
         "sufficiency_gate",
     )
 

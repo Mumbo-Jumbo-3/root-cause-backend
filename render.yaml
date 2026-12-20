@@ -26,7 +26,11 @@ services:
         value: https://api.rootcausehealth.xyz
       - key: FRONTEND_URL
         value: https://rootcausehealth.xyz
+      - key: DATA_HUB_URL
+        value: https://data-hub-7wub.onrender.com
       # Secrets: entered in the dashboard when the Blueprint is first applied.
+      - key: DATA_HUB_API_KEY
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: XAI_API_KEY

@@ -81,8 +81,11 @@ def _make_tracked_json_model(payload):
 
 @pytest.fixture(autouse=True)
 def _no_x_fetches():
-    """Search nodes fetch the posts behind findings; keep tests off the network."""
-    with patch("health_agent.x_posts.fetch_posts", return_value=[]):
+    """Keep graph unit tests off the network (X syndication & Voyage pre-warm)."""
+    with (
+        patch("health_agent.x_posts.fetch_posts", return_value=[]),
+        patch("health_agent.graph.embed_queries_cached", return_value=[]),
+    ):
         yield
 
 
@@ -102,9 +105,27 @@ def _finding(
     }
 
 
+def _dh_finding(
+    text="Magnesium supports deep sleep.",
+    handle="grimhood",
+    url="https://x.com/grimhood/status/123",
+    x_user_id="451",
+    score=0.85,
+    published_at="2026-03-15",
+):
+    return {
+        "claim": text,
+        "source_urls": [url],
+        "relevance": "",
+        "posts": [{"url": url, "handle": handle, "text": text, "x_user_id": x_user_id}],
+        "unit_type": "post",
+        "published_at": published_at,
+        "score": score,
+    }
+
+
 def _build_graph(
     *,
-    trusted=None,
     unrestricted=None,
     claude=None,
     conversational_claude=None,
@@ -116,10 +137,11 @@ def _build_graph(
         voyage_api_key="test-voyage-key",
         anthropic_api_key="test-anthropic-key",
         xai_api_key="test-xai-key",
+        data_hub_url="https://data-hub.test",
+        data_hub_api_key="test-dh-key",
     )
     synth_default = claude or MagicMock()
     with (
-        patch("health_agent.graph.get_trusted_grok_model", return_value=trusted or MagicMock()),
         patch(
             "health_agent.graph.get_unrestricted_grok_model",
             return_value=unrestricted or MagicMock(),
@@ -145,7 +167,6 @@ def _build_graph(
 def _get_node_func(
     node_name,
     *,
-    trusted=None,
     unrestricted=None,
     claude=None,
     conversational_claude=None,
@@ -153,7 +174,6 @@ def _get_node_func(
     classifier=None,
 ):
     graph = _build_graph(
-        trusted=trusted,
         unrestricted=unrestricted,
         claude=claude,
         conversational_claude=conversational_claude,
@@ -180,8 +200,8 @@ def test_graph_has_expected_nodes():
     graph = _build_graph()
     node_names = set(graph.get_graph().nodes.keys())
     assert "classify_womens_health" in node_names
-    assert "trusted_grok_search" in node_names
-    assert "womens_health_grok_search" in node_names
+    assert "trusted_search" in node_names
+    assert "womens_health_search" in node_names
     assert "unrestricted_grok_search" in node_names
     assert "rag_retrieve_base" in node_names
     assert "rag_retrieve_enrich" in node_names
@@ -200,14 +220,11 @@ def test_graph_has_expected_topology():
     classify_targets = {
         e.target for e in graph_data.edges if e.source == "classify_womens_health"
     }
-    assert "trusted_grok_search" in classify_targets
-    assert "womens_health_grok_search" in classify_targets
+    assert "trusted_search" in classify_targets
+    assert "womens_health_search" in classify_targets
     assert "rag_retrieve_base" in classify_targets
+    assert "rag_retrieve_enrich" in classify_targets
 
-    assert (
-        "rag_retrieve_enrich",
-        "trusted_grok_search",
-    ) in {(e.target, e.source) for e in graph_data.edges}
     assert ("rag_merge", "rag_retrieve_base") in {
         (e.target, e.source) for e in graph_data.edges
     }
@@ -216,8 +233,8 @@ def test_graph_has_expected_topology():
     }
 
     gate_sources = {e.source for e in graph_data.edges if e.target == "sufficiency_gate"}
-    assert "trusted_grok_search" in gate_sources
-    assert "womens_health_grok_search" in gate_sources
+    assert "trusted_search" in gate_sources
+    assert "womens_health_search" in gate_sources
     assert "rag_merge" in gate_sources
 
     synthesize_sources = {
@@ -229,71 +246,41 @@ def test_graph_has_expected_topology():
     assert "claude_synthesize" in end_sources
 
 
-def test_trusted_grok_search_parses_json_and_sets_status():
-    content = json.dumps(
-        {
-            "findings": [_finding()],
-            "refined_queries": ["magnesium sleep", "magnesium recovery"],
-        }
-    )
-    trusted_model = _make_search_model(content)
-    fn = _get_node_func("trusted_grok_search", trusted=trusted_model)
+def test_trusted_search_calls_data_hub_and_sets_status():
+    fn = _get_node_func("trusted_search")
+    sample = [_dh_finding()]
 
-    result = fn({"messages": [HumanMessage(content="test")]})
+    with patch("health_agent.graph.search_trusted_posts", return_value=sample) as mock_dh:
+        result = fn(
+            {
+                "messages": [HumanMessage(content="test")],
+                "trusted_refined_queries": ["magnesium sleep", "magnesium recovery"],
+                "target_handles": ["grimhood"],
+            }
+        )
 
-    assert result["trusted_search_findings"] == [_finding()]
-    assert json.loads(result["trusted_search_response"]) == [_finding()]
-    assert result["trusted_refined_queries"] == ["magnesium sleep", "magnesium recovery"]
+    mock_dh.assert_called_once()
+    assert mock_dh.call_args.kwargs["list_slug"] == "root-cause:trusted"
+    assert mock_dh.call_args.kwargs["search_queries"] == ["magnesium sleep", "magnesium recovery"]
+    assert mock_dh.call_args.kwargs["target_handles"] == ["grimhood"]
+    assert result["trusted_search_findings"] == sample
+    assert "@grimhood (2026-03-15): Magnesium supports deep sleep." in result["trusted_search_response"]
     assert result["trusted_search_status"] == STATUS_SUCCESS
+    detail = result["trace"][0]["detail"]
+    assert result["trace"][0]["meta"]["posts"] == 1
+    assert detail["queries"] == ["magnesium sleep", "magnesium recovery"]
+    assert detail["findings"][0]["id"] == "x-trusted-1"
+    assert detail["findings"][0]["score"] == 0.85
 
 
-def test_trusted_grok_search_malformed_json_degrades_gracefully():
-    trusted_model = _make_search_model("Not valid JSON but still helpful.")
-    fn = _get_node_func("trusted_grok_search", trusted=trusted_model)
+def test_trusted_search_error_sets_error_status():
+    fn = _get_node_func("trusted_search")
+    with patch("health_agent.graph.search_trusted_posts", side_effect=RuntimeError("data hub down")):
+        result = fn({"messages": [HumanMessage(content="benefits of magnesium")]})
 
-    result = fn({"messages": [HumanMessage(content="benefits of magnesium")]})
-
-    findings = json.loads(result["trusted_search_response"])
-    assert findings[0]["claim"] == "Not valid JSON but still helpful."
-    assert findings[0]["source_urls"] == []
-    assert result["trusted_refined_queries"] == ["benefits of magnesium"]
-    assert result["trusted_search_status"] == STATUS_SUCCESS
-
-
-def test_trusted_grok_search_strips_render_tags():
-    content = json.dumps(
-        {
-            "findings": [
-                _finding(
-                    claim=(
-                        'Magnesium helps <grok:render type="cite">@hubermanlab'
-                        "</grok:render> sleep."
-                    ),
-                    source_urls=[
-                        "https://x.com/a/status/1",
-                        "notaurl",
-                        "https://x.com/a/status/1",
-                        "https://x.com/b/status/2",
-                        "https://x.com/c/status/3",
-                        "https://x.com/d/status/4",
-                    ],
-                )
-            ],
-            "refined_queries": ["q1"],
-        }
-    )
-    trusted_model = _make_search_model(content)
-    fn = _get_node_func("trusted_grok_search", trusted=trusted_model)
-
-    result = fn({"messages": [HumanMessage(content="test")]})
-
-    assert "<grok:render" not in result["trusted_search_response"]
-    assert result["trusted_search_findings"][0]["source_urls"] == [
-        "https://x.com/a/status/1",
-        "https://x.com/b/status/2",
-        "https://x.com/c/status/3",
-    ]
-    assert result["trusted_search_status"] == STATUS_SUCCESS
+    assert result["trusted_search_findings"] == []
+    assert result["trusted_search_response"] == "[]"
+    assert result["trusted_search_status"] == STATUS_ERROR
 
 
 def test_unrestricted_grok_search_parses_json_and_sets_status():
@@ -318,35 +305,28 @@ def test_unrestricted_grok_search_parses_json_and_sets_status():
     assert result["unrestricted_search_status"] == STATUS_SUCCESS
 
 
-def test_womens_health_grok_search_parses_json_and_sets_status():
-    content = json.dumps(
-        {
-            "findings": [
-                _finding(
-                    claim="Thyroid medication often needs closer monitoring in pregnancy.",
-                    source_urls=["https://x.com/iam_preethi/status/123"],
-                    relevance="The user asked about Hashimoto's while trying to conceive.",
-                )
-            ]
-        }
-    )
-    trusted_model = _make_search_model(content)
-    fn = _get_node_func("womens_health_grok_search", trusted=trusted_model)
-
-    result = fn(
-        {
-            "messages": [HumanMessage(content="Hashimoto's and pregnancy")],
-            "is_womens_health": True,
-        }
-    )
-
-    assert result["womens_health_search_findings"] == [
-        _finding(
-            claim="Thyroid medication often needs closer monitoring in pregnancy.",
-            source_urls=["https://x.com/iam_preethi/status/123"],
-            relevance="The user asked about Hashimoto's while trying to conceive.",
+def test_womens_health_search_calls_data_hub_and_sets_status():
+    sample = [
+        _dh_finding(
+            text="Thyroid medication often needs closer monitoring in pregnancy.",
+            handle="iam_preethi",
+            url="https://x.com/iam_preethi/status/123",
+            x_user_id="999",
         )
     ]
+    fn = _get_node_func("womens_health_search")
+
+    with patch("health_agent.graph.search_trusted_posts", return_value=sample) as mock_dh:
+        result = fn(
+            {
+                "messages": [HumanMessage(content="Hashimoto's and pregnancy")],
+                "is_womens_health": True,
+                "trusted_refined_queries": ["Hashimoto pregnancy thyroid"],
+            }
+        )
+
+    assert mock_dh.call_args.kwargs["list_slug"] == "root-cause:womens-health"
+    assert result["womens_health_search_findings"] == sample
     assert result["womens_health_search_status"] == STATUS_SUCCESS
 
 
@@ -359,20 +339,6 @@ def test_unrestricted_grok_search_error_sets_error_status():
     assert result["unrestricted_search_findings"] == []
     assert result["unrestricted_search_response"] == "[]"
     assert result["unrestricted_search_status"] == STATUS_ERROR
-
-
-def test_trusted_grok_search_binds_allowed_handles():
-    captured = {}
-    trusted_model = _make_search_model(
-        json.dumps({"findings": [_finding(claim="ok")], "refined_queries": ["q1"]}),
-        capture_bind=captured,
-    )
-    fn = _get_node_func("trusted_grok_search", trusted=trusted_model)
-
-    fn({"messages": [HumanMessage(content="test")]})
-
-    assert captured["kwargs"]["tools"][0]["type"] == "x_search"
-    assert "allowed_x_handles" in captured["kwargs"]["tools"][0]
 
 
 def test_unrestricted_grok_search_has_no_account_filter():
@@ -633,7 +599,7 @@ def test_claude_synthesize_flattens_citations_and_persists_trace():
     assert result["trace"] == [trace["events"][-1]]
 
 
-def test_trusted_grok_search_drops_urls_grok_never_cited():
+def test_unrestricted_grok_search_drops_urls_grok_never_cited():
     payload = json.dumps(
         {
             "findings": [
@@ -643,8 +609,7 @@ def test_trusted_grok_search_drops_urls_grok_never_cited():
                         "https://x.com/hubermanlab/status/999",
                     ]
                 )
-            ],
-            "refined_queries": ["magnesium sleep"],
+            ]
         }
     )
     model = _make_search_model(payload)
@@ -653,18 +618,17 @@ def test_trusted_grok_search_drops_urls_grok_never_cited():
         content=payload,
         additional_kwargs={"citations": ["https://x.com/i/status/111"]},
     )
-    fn = _get_node_func("trusted_grok_search", trusted=model)
+    fn = _get_node_func("unrestricted_grok_search", unrestricted=model)
 
     result = fn({"messages": [HumanMessage(content="magnesium sleep")]})
 
-    assert result["trusted_search_findings"][0]["source_urls"] == [
+    assert result["unrestricted_search_findings"][0]["source_urls"] == [
         "https://x.com/hubermanlab/status/111"
     ]
     detail = result["trace"][0]["detail"]
     assert detail["posts"] == ["https://x.com/i/status/111"]
     assert result["trace"][0]["meta"]["posts"] == 1
-    assert detail["queries"] == ["magnesium sleep"]
-    assert detail["findings"][0]["id"] == "x-trusted-1"
+    assert detail["findings"][0]["id"] == "x-broad-1"
     assert detail["findings"][0]["handles"] == ["hubermanlab"]
 
 
@@ -726,21 +690,22 @@ def test_claude_synthesize_falls_back_on_tool_only_blocks(caplog):
 
 
 def test_graph_invokes_claude_even_if_trusted_search_fails():
-    trusted_model = _make_search_model(error=RuntimeError("trusted boom"))
     unrestricted_model = _make_search_model(json.dumps({"initial_response": "Broader X analysis"}))
     claude_model = _make_claude_model()
     graph = _build_graph(
-        trusted=trusted_model,
         unrestricted=unrestricted_model,
         claude=claude_model,
     )
 
     with (
+        patch("health_agent.graph.search_trusted_posts", side_effect=RuntimeError("trusted boom")),
         patch("health_agent.graph._run_search_retrieval", return_value=[]),
         patch("health_agent.graph.rerank_documents", side_effect=lambda query, docs, settings: docs),
     ):
         result = graph.invoke({"messages": [HumanMessage(content="benefits of magnesium")]})
 
+    assert result["trusted_search_status"] == STATUS_ERROR
+    assert result["unrestricted_search_status"] == STATUS_SUCCESS
     assert result["messages"][-1].content == "final answer"
 
 
@@ -855,16 +820,18 @@ def test_coerce_findings_payload_passes_through_when_findings_present():
 
 
 def test_womens_health_search_skips_when_flag_false():
-    # Model would raise if invoked — node should short-circuit before reaching it.
-    trusted_model = _make_search_model(error=AssertionError("WH model must not be invoked"))
-    fn = _get_node_func("womens_health_grok_search", trusted=trusted_model)
+    fn = _get_node_func("womens_health_search")
 
-    result = fn(
-        {
-            "messages": [HumanMessage(content="general magnesium question")],
-            "is_womens_health": False,
-        }
-    )
+    with patch(
+        "health_agent.graph.search_trusted_posts",
+        side_effect=AssertionError("WH search must not be invoked"),
+    ):
+        result = fn(
+            {
+                "messages": [HumanMessage(content="general magnesium question")],
+                "is_womens_health": False,
+            }
+        )
 
     assert result["womens_health_search_status"] == STATUS_SKIPPED
     assert result["womens_health_search_findings"] == []
@@ -1020,25 +987,21 @@ def test_rag_merge_status_is_error_when_empty_and_both_branches_errored():
 # ---------------------------------------------------------------------------
 
 
-_VALID_FINDINGS_PAYLOAD = json.dumps(
-    {"findings": [_finding()], "refined_queries": ["magnesium sleep"]}
-)
-
-
-def _patched_rag():
-    """Patch the RAG boundary so end-to-end graph invocations stay offline."""
+def _patched_rag(trusted_findings=None):
+    """Patch RAG + Data Hub boundaries so end-to-end graph invocations stay offline."""
+    findings = [_dh_finding()] if trusted_findings is None else trusted_findings
     return (
         patch("health_agent.graph._run_search_retrieval", return_value=[]),
         patch(
             "health_agent.graph.rerank_documents",
             side_effect=lambda query, docs, settings: docs,
         ),
+        patch("health_agent.graph.search_trusted_posts", return_value=findings),
     )
 
 
 def test_graph_runs_womens_health_branch_when_classifier_says_true():
-    classifier = _make_json_model({"is_womens_health": True})
-    trusted_model = _make_search_model(_VALID_FINDINGS_PAYLOAD)
+    classifier = _make_json_model({"is_womens_health": True, "search_queries": ["thyroid pregnancy"]})
     # Unrestricted should be skipped because the judge says sufficient — pass a
     # model that would raise if invoked as a strong negative assertion.
     unrestricted_model = _make_search_model(
@@ -1047,7 +1010,6 @@ def test_graph_runs_womens_health_branch_when_classifier_says_true():
     judge = _make_json_model({"sufficient": True, "reason": "evidence covers it"})
     claude_model = _make_claude_model()
     graph = _build_graph(
-        trusted=trusted_model,
         unrestricted=unrestricted_model,
         claude=claude_model,
         judge=judge,
@@ -1055,7 +1017,7 @@ def test_graph_runs_womens_health_branch_when_classifier_says_true():
     )
 
     patches = _patched_rag()
-    with patches[0], patches[1]:
+    with patches[0], patches[1], patches[2]:
         result = graph.invoke(
             {"messages": [HumanMessage(content="Hashimoto's and pregnancy")]}
         )
@@ -1068,14 +1030,12 @@ def test_graph_runs_womens_health_branch_when_classifier_says_true():
 
 def test_graph_routes_to_unrestricted_when_judge_says_insufficient():
     classifier = _make_json_model({"is_womens_health": False})
-    trusted_model = _make_search_model(_VALID_FINDINGS_PAYLOAD)
     unrestricted_model = _make_search_model(
         json.dumps({"findings": [_finding(claim="broader X view", source_urls=[])]})
     )
     judge = _make_json_model({"sufficient": False, "reason": "thin"})
     claude_model = _make_claude_model()
     graph = _build_graph(
-        trusted=trusted_model,
         unrestricted=unrestricted_model,
         claude=claude_model,
         judge=judge,
@@ -1083,7 +1043,7 @@ def test_graph_routes_to_unrestricted_when_judge_says_insufficient():
     )
 
     patches = _patched_rag()
-    with patches[0], patches[1]:
+    with patches[0], patches[1], patches[2]:
         result = graph.invoke(
             {"messages": [HumanMessage(content="benefits of magnesium")]}
         )
@@ -1096,7 +1056,6 @@ def test_graph_routes_to_unrestricted_when_judge_says_insufficient():
 
 def test_graph_skips_unrestricted_when_judge_says_sufficient():
     classifier = _make_json_model({"is_womens_health": False})
-    trusted_model = _make_search_model(_VALID_FINDINGS_PAYLOAD)
     # If sufficient, this must never be reached.
     unrestricted_model = _make_search_model(
         error=AssertionError("unrestricted must be skipped when judge=sufficient")
@@ -1104,7 +1063,6 @@ def test_graph_skips_unrestricted_when_judge_says_sufficient():
     judge = _make_json_model({"sufficient": True, "reason": "evidence covers it"})
     claude_model = _make_claude_model()
     graph = _build_graph(
-        trusted=trusted_model,
         unrestricted=unrestricted_model,
         claude=claude_model,
         judge=judge,
@@ -1112,7 +1070,7 @@ def test_graph_skips_unrestricted_when_judge_says_sufficient():
     )
 
     patches = _patched_rag()
-    with patches[0], patches[1]:
+    with patches[0], patches[1], patches[2]:
         result = graph.invoke(
             {"messages": [HumanMessage(content="benefits of magnesium")]}
         )
@@ -1124,7 +1082,6 @@ def test_graph_skips_unrestricted_when_judge_says_sufficient():
 
 def test_graph_trace_resets_each_turn():
     graph = _build_graph(
-        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
         judge=_make_json_model({"sufficient": True, "reason": "covered"}),
         claude=_make_claude_model(),
         checkpointer=InMemorySaver(),
@@ -1132,7 +1089,7 @@ def test_graph_trace_resets_each_turn():
     config = {"configurable": {"thread_id": "t1"}}
 
     patches = _patched_rag()
-    with patches[0], patches[1]:
+    with patches[0], patches[1], patches[2]:
         graph.invoke({"messages": [HumanMessage(content="benefits of magnesium")]}, config)
         second = graph.invoke({"messages": [HumanMessage(content="and zinc?")]}, config)
 
@@ -1145,11 +1102,10 @@ def test_graph_trace_resets_each_turn():
 
 def _two_turn_run(classifier, *, follow_up="what dose?"):
     """Ask about magnesium, then a follow-up; return what research saw on each turn."""
-    trusted_calls: list = []
+    trusted_questions: list[str] = []
     judge = _make_tracked_json_model({"sufficient": True, "reason": "covered"})
     synthesis: dict = {}
     graph = _build_graph(
-        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD, captured_calls=trusted_calls),
         judge=judge,
         claude=_make_claude_model(synthesis),
         classifier=classifier,
@@ -1157,7 +1113,12 @@ def _two_turn_run(classifier, *, follow_up="what dose?"):
     )
     config = {"configurable": {"thread_id": "follow-up"}}
 
+    def fake_dh(question, **kwargs):
+        trusted_questions.append(question)
+        return [_dh_finding()]
+
     with (
+        patch("health_agent.graph.search_trusted_posts", side_effect=fake_dh),
         patch("health_agent.graph._run_search_retrieval", return_value=[]) as retrieve,
         patch(
             "health_agent.graph.rerank_documents",
@@ -1172,7 +1133,7 @@ def _two_turn_run(classifier, *, follow_up="what dose?"):
         "second": second,
         "retrieval_queries": [call.args[0] for call in retrieve.call_args_list],
         "rerank_queries": [call.args[0] for call in rerank.call_args_list],
-        "trusted_questions": [messages[-1].content for messages in trusted_calls],
+        "trusted_questions": trusted_questions,
         "judge_input": judge.invoke.call_args.args[0][-1].content,
         "synthesis_input": synthesis["messages"][-1].content[-1]["text"],
     }
@@ -1229,8 +1190,6 @@ def test_conversation_transcript_keeps_recent_turns_and_trims_long_answers():
 
 
 def test_graph_reports_only_this_answers_cited_sources_and_coverage():
-    from health_agent.x_posts import Post
-
     claude = MagicMock()
     claude.invoke.side_effect = [
         AIMessage(content=[{
@@ -1239,20 +1198,19 @@ def test_graph_reports_only_this_answers_cited_sources_and_coverage():
         AIMessage(content="  "),
     ]
     graph = _build_graph(
-        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
         judge=_make_json_model({"sufficient": True, "reason": "covered"}),
         claude=claude,
         checkpointer=InMemorySaver(),
     )
     config = {"configurable": {"thread_id": "t1"}}
-    post = Post("https://x.com/original/status/123", "original", "post", "451")
-    patches = _patched_rag()
-    with patches[0], patches[1], patch("health_agent.x_posts.fetch_posts", return_value=[post]):
+    sample = [_dh_finding(text="post", handle="original", url="https://x.com/original/status/123", x_user_id="451")]
+    patches = _patched_rag(trusted_findings=sample)
+    with patches[0], patches[1], patches[2]:
         first = graph.invoke({"messages": [HumanMessage(content="question")]}, config)
         second = graph.invoke({"messages": [HumanMessage(content="another")]}, config)
     assert first["synthesis_ok"] is True
     assert first["answer_sources"] == [
-        {"title": "Trusted X accounts — @original", "url": post.url, "handle": "original"}
+        {"title": "Trusted X accounts — @original", "url": "https://x.com/original/status/123", "handle": "original"}
     ]
     assert first["creator_weights"] == [
         {"x_user_id": "451", "handle": "original", "weight_chars": 3}
@@ -1357,7 +1315,6 @@ def test_synthesis_bounds_history_and_drops_leading_ai_message():
 
 def test_conversational_route_skips_research_and_omits_research_trace():
     classifier = _make_json_model({"is_womens_health": False, "route": "conversational"})
-    trusted_model = _make_search_model(error=AssertionError("trusted search must not run"))
     unrestricted_model = _make_search_model(error=AssertionError("unrestricted must not run"))
     judge = _make_tracked_json_model({"sufficient": False, "reason": "must not run"})
     conv_captured = {}
@@ -1366,7 +1323,6 @@ def test_conversational_route_skips_research_and_omits_research_trace():
     synth_claude.invoke.side_effect = AssertionError("synthesis model must not run for conversational")
 
     graph = _build_graph(
-        trusted=trusted_model,
         unrestricted=unrestricted_model,
         claude=synth_claude,
         conversational_claude=conv_claude,
@@ -1374,9 +1330,15 @@ def test_conversational_route_skips_research_and_omits_research_trace():
         classifier=classifier,
     )
 
-    with patch(
-        "health_agent.graph._run_search_retrieval",
-        side_effect=AssertionError("RAG must not run"),
+    with (
+        patch(
+            "health_agent.graph.search_trusted_posts",
+            side_effect=AssertionError("Data Hub must not run"),
+        ),
+        patch(
+            "health_agent.graph._run_search_retrieval",
+            side_effect=AssertionError("RAG must not run"),
+        ),
     ):
         result = graph.invoke({"messages": [HumanMessage(content="thanks!")]})
 
@@ -1401,14 +1363,13 @@ def test_research_only_runs_ignore_a_conversational_route():
         content=[{"type": "text", "text": "researched", "citations": [{"document_index": 0}]}]
     )
     graph = _build_graph(
-        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
         judge=_make_json_model({"sufficient": True, "reason": "covered"}),
         claude=synth_claude,
         conversational_claude=conv_claude,
         classifier=classifier,
     )
     patches = _patched_rag()
-    with patches[0], patches[1], patch("health_agent.x_posts.fetch_posts", return_value=[]):
+    with patches[0], patches[1], patches[2]:
         result = graph.invoke(
             {"messages": [HumanMessage(content="thanks!")], "research_only": True}
         )
@@ -1433,7 +1394,6 @@ def test_conversational_followup_after_research_clears_trace_and_sources():
     conv_claude = _make_claude_model(conv_captured)
 
     graph = _build_graph(
-        trusted=_make_search_model(_VALID_FINDINGS_PAYLOAD),
         judge=_make_json_model({"sufficient": True, "reason": "covered"}),
         claude=synth_claude,
         conversational_claude=conv_claude,
@@ -1442,7 +1402,7 @@ def test_conversational_followup_after_research_clears_trace_and_sources():
     )
     config = {"configurable": {"thread_id": "conv-followup"}}
     patches = _patched_rag()
-    with patches[0], patches[1], patch("health_agent.x_posts.fetch_posts", return_value=[]):
+    with patches[0], patches[1], patches[2]:
         first = graph.invoke({"messages": [HumanMessage(content="magnesium for sleep?")]}, config)
         second = graph.invoke(
             {"messages": [HumanMessage(content="turn that into a checklist")]}, config
