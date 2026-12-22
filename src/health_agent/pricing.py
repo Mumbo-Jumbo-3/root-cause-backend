@@ -2,7 +2,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-PRICING_VERSION = "2026-12-17"
+PRICING_VERSION = "2026-12-22"
 TICKS = 10_000
 
 # https://platform.claude.com/docs/en/about-claude/pricing
@@ -21,7 +21,10 @@ VOYAGE = {"voyage-4-large": 1_200, "rerank-2.5": 500}
 
 
 # https://docs.grok.com/developers/pricing (input, cached input, output)
-XAI = {"grok-4.3": (12_500, 2_000, 25_000)}
+XAI = {
+    "grok-4.3": (12_500, 2_000, 25_000),
+    "grok-4.7": (20_000, 5_000, 60_000),
+}
 # https://docs.grok.com/developers/tools/x-search
 POST = 5_000 * TICKS
 PROFILE = 10_000 * TICKS

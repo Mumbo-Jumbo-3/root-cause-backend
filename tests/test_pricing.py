@@ -21,7 +21,7 @@ def test_price_claude_subtracts_cache_reads_and_both_write_ttls_from_normalized_
         }},
     ]
     assert price_usage(records) == {
-        "pricing_version": "2026-12-17",
+        "pricing_version": "2026-12-22",
         "upstream_cost_micro_usd": 106,
         "user_charge_micro_usd": 318,
     }
@@ -38,7 +38,7 @@ def test_round_once_after_combining_voyage_with_exact_xai_cost_including_tools()
     ]
     # 5000.16 + 0.24 + 0.10 = 5000.50
     assert price_usage(records, Decimal("2.5")) == {
-        "pricing_version": "2026-12-17",
+        "pricing_version": "2026-12-22",
         "upstream_cost_micro_usd": 5001,
         "user_charge_micro_usd": 12503,
     }
@@ -59,6 +59,21 @@ def test_xai_without_ticks_uses_billable_items_then_calls_then_one_search_per_br
     assert cost({"x_search_calls": 2}) == 10_025
     assert cost(None) == 5_025
     assert cost({"x_search_calls": 0}, inputs=200_000) == 500_004
+
+
+def test_grok_4_7_without_ticks_uses_its_own_rates_and_doubles_long_prompts():
+    def cost(inputs):
+        record = {"provider": "xai", "model": "grok-4.7", "usage": {
+            "input_tokens": inputs, "input_tokens_details": {"cached_tokens": 1_000},
+            "output_tokens": 1_000,
+            "server_side_tool_usage_details": {"x_posts_fetched": 0},
+        }}
+        return price_usage([record])["upstream_cost_micro_usd"]
+
+    # 1000 uncached ($2/M) + 1000 cached ($0.50/M) + 1000 output ($6/M)
+    assert cost(2_000) == 2_000 + 500 + 6_000
+    # From 200k prompt tokens, every token costs double.
+    assert cost(200_000) == 2 * (398_000 + 500 + 6_000)
 
 
 def test_xai_null_usage_fields_count_as_missing():

@@ -55,7 +55,7 @@ def run_turn(monkeypatch):
         assert request.url.path == "/v1/responses"
         return httpx.Response(200, json={
             "object": "response", "id": "resp_1", "created_at": 100,
-            "model": "grok-4.3", "status": "completed", "usage": XAI_USAGE,
+            "model": "grok-4.7", "status": "completed", "usage": XAI_USAGE,
             "output": [{
                 "id": "msg_1", "type": "message", "role": "assistant", "status": "completed",
                 "content": [{
@@ -140,7 +140,7 @@ def test_unrestricted_xai_search_preserves_raw_usage_missing_from_langchain(run_
     state = run_turn()
     rows = [row for row in state["usage_records"] if row["provider"] == "xai"]
     assert [row["node"] for row in rows] == ["unrestricted_grok_search"]
-    assert rows[0]["model"] == "grok-4.3"
+    assert rows[0]["model"] == "grok-4.7"
     assert rows[0]["usage"] == XAI_USAGE
 
 

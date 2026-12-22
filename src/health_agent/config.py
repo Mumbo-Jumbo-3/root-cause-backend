@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     # Direct (non-pooled) connection for migrations; falls back to database_url.
     database_url_unpooled: str = ""
 
-    unrestricted_xai_model: str = "grok-4.3"
+    unrestricted_xai_model: str = "grok-4.7"
     unrestricted_xai_reasoning_effort: str = "medium"
     anthropic_synthesis_model: str = "claude-sonnet-5-5"
     anthropic_conversational_model: str = "claude-haiku-5-5"
