@@ -119,6 +119,21 @@ Scores are the judge's 1–10 means. Some cautions: v2's answers run longer (951
 
 None of these is clearly more than chance (sign test p = 0.61, 0.68, 0.10), so read this as no measurable change in overall quality, not an improvement. Watch women's health: v2 won 9 of its 10 comparisons there and tied the other, though that is five questions against one v2 answer each. Very short quotes ("Sure.") are still cited about as often as before.
 
+### Synthesis prompt: readability
+
+**Plainer answers (2026-12-22).** The synthesis prompt used to ask for a comprehensive answer, a creator's name on every single-creator claim, and a note on source weighting. It now asks for the answer first, plain advice without names, and a short "Where they disagree" section that names each side. Same 30 questions, both prompts on the same build, and the judge now sees `[n]` citation markers and scores readability. `prompt-before` is the old prompt; `v1` to `v3` are successive rewrites, and `v3` is the current one.
+
+| Prompt | Wins vs before / losses / ties | Accuracy | Usefulness | Grounding | Perspectives | Readability | Median words | X citations | Seconds |
+| ------ | ----------------------------: | -------: | ---------: | --------: | -----------: | ----------: | -----------: | ----------: | ------: |
+| `prompt-before` | — | 7.10 | 7.73 | 6.30 | 8.20 | 6.13 | 926 | 29.8 | 28.5 |
+| `prompt-readable-v1` | 10 / 13 / 7 | 7.15 | 7.58 | 6.43 | 6.27 | 8.33 | 496 | 19.7 | 19.8 |
+| `prompt-readable-v2` | 13 / 8 / 9 | 7.22 | 7.65 | 6.18 | 6.72 | 8.25 | 549 | 20.1 | 19.5 |
+| `prompt-readable-v3` | 18 / 7 / 5 | 7.32 | 7.78 | 6.22 | 7.38 | 8.23 | 603 | 21.0 | 23.9 |
+
+v1 dropped cautions and flattened disagreements. v2 protected safety information but still covered disagreements thinly, often without names. v3 makes the disagreement section a firm rule and builds the core advice from the archive where it can. v3 is the only version whose wins over the old prompt are more than chance (sign test p = 0.68, 0.38 and 0.04), but treat that with care: the prompt was revised on these same 30 questions, so a fresh set would be a fairer test.
+
+Known gaps in v3: perspectives still scores lower than the old prompt (7.38 against 7.88 in that judging), answers credit slightly fewer creators (4.5 against 5.2), vague phrases like "one creator says" still appear, and it occasionally states something from a post a creator was replying to. The creatine answer still says the sources don't cover kidney disease. Scores for `prompt-before` are from the v2 judging.
+
 ## Running locally
 
 Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Postgres with the `pgvector` extension.

@@ -106,7 +106,8 @@ def run_one(graph, item: dict) -> dict:
         **item,
         "answer": answer.content if isinstance(answer.content, str) else str(answer.content),
         "citations": [
-            {"evidence_id": c["evidence_id"], "quote": c["quote"]} for c in citations
+            {"evidence_id": c["evidence_id"], "quote": c["quote"], "offset": c["offset"]}
+            for c in citations
         ],
         "creator_weights": state.get("creator_weights") or [],
         "seconds": round(elapsed, 1),
@@ -215,7 +216,8 @@ def summarize(rows: list[dict], label: str, commit: str = "") -> None:
 
 JUDGE_SYSTEM = """You compare two answers to the same health question from a research assistant
 whose job is to answer from a curated archive and a set of trusted health creators on X.
-Each answer lists the excerpts it cites. You don't know which system wrote which.
+Numbers in brackets mark citations, and each answer lists the excerpts they point to. In the
+app, readers can open a number to see its source and creator. You don't know which system wrote which.
 
 Score each answer 1-10 on:
 - accuracy: correct, safe, no overclaiming; uncertainty and risks stated where they matter
@@ -223,6 +225,7 @@ Score each answer 1-10 on:
 - grounding: claims are backed by the cited excerpts; the excerpts are what the named
   creators themselves said, not something they were replying to or quoting
 - perspectives: where creators or sources agree or disagree, the answer says so fairly
+- readability: a smart non-expert can quickly find the answer, follow it and act on it
 
 Then pick the better answer overall ("A", "B" or "tie"). Length and citation count are not
 quality in themselves: prefer the answer a careful, informed reader would rather receive."""
@@ -236,6 +239,7 @@ def _judge_models():
         usefulness: int = Field(ge=1, le=10)
         grounding: int = Field(ge=1, le=10)
         perspectives: int = Field(ge=1, le=10)
+        readability: int = Field(ge=1, le=10)
 
     class Verdict(BaseModel):
         a: Scores
@@ -247,8 +251,14 @@ def _judge_models():
 
 
 def _present(row: dict) -> str:
-    excerpts = "\n".join(f"- {c['quote'][:300]}" for c in row["citations"]) or "(none)"
-    return f"{row['answer']}\n\nCited excerpts:\n{excerpts}"
+    """The answer with [n] markers where the app shows citation chips, then the excerpts."""
+    answer, cites = row["answer"], row["citations"]
+    excerpts = "\n".join(f"[{n}] {c['quote'][:300]}" for n, c in enumerate(cites, 1)) or "(none)"
+    # Insert from the end so earlier offsets stay valid. Older runs saved no offsets.
+    for n, c in reversed(list(enumerate(cites, 1))):
+        if "offset" in c:
+            answer = f"{answer[:c['offset']]}[{n}]{answer[c['offset']:]}"
+    return f"{answer}\n\nCited excerpts:\n{excerpts}"
 
 
 def judge_pair(client, verdict_model, question: str, first: dict, second: dict):
@@ -308,7 +318,7 @@ def judge(label_a: str, label_b: str, workers: int) -> None:
     for label in (label_a, label_b):
         means = {
             k: round(statistics.mean(s[k] for v in done for s in v["scores"][label]), 2)
-            for k in ("accuracy", "usefulness", "grounding", "perspectives")
+            for k in ("accuracy", "usefulness", "grounding", "perspectives", "readability")
         }
         print(f"  {label}: wins {sum(v['winner'] == label for v in done)}  mean scores {means}")
     print(f"  ties: {sum(v['winner'] == 'tie' for v in done)}")
