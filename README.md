@@ -50,7 +50,7 @@ ANTHROPIC_API_KEY=x XAI_API_KEY=x uv run python -c "from health_agent.config imp
 ```
 
 - **Follow-ups, routing, and query expansion.** Research only sees one question, so a Claude Haiku 5.5 call first rewrites a follow-up to stand alone, using the last few turns: "what dose?" after a question about magnesium for sleep becomes a question about magnesium dosing for sleep. The same call classifies `conversational` vs. `research`, flags women's-health questions, generates 3 distinct short `search_queries`, and detects explicitly named tracked creators (`target_handles`). For `research` turns it pre-warms the shared Voyage `voyage-4-large` embedding cache once for both the archive and Data Hub.
-- **Parallel fan-out.** Base RAG, enriched RAG (using the expanded `search_queries`), trusted X search (`data-hub` `root-cause:trusted`, reposts collapsed, a creator's own earlier posts returned with the replies that follow them, + Voyage `rerank-2.5`; every post above the relevance threshold, up to 40, interleaved across creators; the text a post replies to or quotes goes to Claude as uncitable context, so creators are only credited for their own words), and women's-health X search (`data-hub` `root-cause:womens-health`, skipped unless flagged) all run in parallel.
+- **Parallel fan-out.** Base RAG, enriched RAG (using the expanded `search_queries`), trusted X search (`data-hub` `root-cause:trusted`, reposts collapsed, a creator's own earlier posts returned with the replies that follow them, + Voyage `rerank-2.5`; every post above the relevance threshold, up to 40, interleaved across creators; other people's posts never reach the answer: [`replies.py`](src/health_agent/replies.py) passes on only what a reply was about and any claim the creator backed), and women's-health X search (`data-hub` `root-cause:womens-health`, skipped unless flagged) all run in parallel.
 - **Merge.** The base and enriched archive results are combined with reciprocal rank fusion, reranked against the original question with Voyage `rerank-2.5`, and source-diversity packed (top 12 chunks, at most 5 per source before overflow backfill).
 - **Gate.** If every consulted branch succeeded and reranked evidence is already strong (at least 6 archive chunks, 3+ scoring ≥ 0.65, 2+ trusted X posts scoring ≥ 0.50, and women's-health posts when flagged), the gate fast-passes without an LLM call. Otherwise a Claude Sonnet 5 judge reads the evidence and decides whether it is enough. If not (or if Data Hub errors), unrestricted X search (`grok-4.7`, `medium` effort) runs before synthesis.
 - **Synthesis.** Claude Sonnet 5.5 (with `thinking: between_tools` so responses stream immediately without pre-response thinking latency) writes one integrated answer using up to the last 8 prior messages for context, ranking evidence by source and noting any channel that came back empty or failed. Each archive chunk and X finding goes in as a citable document, so the answer carries native Claude citations back to the exact passage.
@@ -132,7 +132,27 @@ None of these is clearly more than chance (sign test p = 0.61, 0.68, 0.10), so r
 
 v1 dropped cautions and flattened disagreements. v2 protected safety information but still covered disagreements thinly, often without names. v3 makes the disagreement section a firm rule and builds the core advice from the archive where it can. v3 is the only version whose wins over the old prompt are more than chance (sign test p = 0.68, 0.38 and 0.04), but treat that with care: the prompt was revised on these same 30 questions, so a fresh set would be a fairer test.
 
-Known gaps in v3: perspectives still scores lower than the old prompt (7.38 against 7.88 in that judging), answers credit slightly fewer creators (4.5 against 5.2), vague phrases like "one creator says" still appear, and it occasionally states something from a post a creator was replying to. The creatine answer still says the sources don't cover kidney disease. Scores for `prompt-before` are from the v2 judging.
+Known gaps in v3: perspectives still scores lower than the old prompt (7.38 against 7.88 in that judging), answers credit slightly fewer creators (4.5 against 5.2), and vague phrases like "one creator says" still appear. It also stated things from posts creators were replying to, which the next section fixes. The creatine answer still says the sources don't cover kidney disease. Scores for `prompt-before` are from the v2 judging.
+
+### Other people's claims
+
+**Only what the creator backed (2026-12-22).** Creators often reply to or quote strangers. Claude used to see those posts with a rule not to use them, and still stated their claims, cited to the creator's reply. Now it never sees them. Claude Haiku 5.5 reads each reply and passes on:
+
+- **What it was about**, as a neutral topic or question ("whether NMN is proven to work").
+- **A claim the creator backed**, through agreement ("exactly") or praise ("this is a massive trial that provides vital information"). Claude Sonnet 5.5 must confirm each one, and code checks that the approving words are the creator's and that the claim is word for word in the other post. It counts as the creator's view, earns them credit, and is always cited together with their reply.
+
+Replies that make no health point and back nothing ("Eager to see the outcome!") are left out. If a reply can't be read, it keeps the creator's words and loses the context.
+
+`replies-v1` against `prompt-readable-v3`, same 30 questions:
+
+| Build | Wins / losses / ties | Accuracy | Usefulness | Grounding | Perspectives | Readability | Flagged claims |
+| ----- | -------------------: | -------: | ---------: | --------: | -----------: | ----------: | -------------: |
+| `prompt-readable-v3` | 6 / 16 / 8 | 6.95 | 7.65 | 5.87 | 7.30 | 7.47 | 18 in 11 answers |
+| `replies-v1` | 16 / 6 / 8 | 7.15 | 7.80 | 6.60 | 7.60 | 7.50 | 7 in 6 answers |
+
+"Flagged claims" counts sentences a Claude auditor traced to a stranger's post. All 7 in `replies-v1` were checked by hand: five came from creators' own posts, one was a claim the creator backed, and one said what the sources didn't cover. The win margin is borderline (sign test p = 0.05). The step takes about 2 seconds and 0.9 cents for 15 replies.
+
+Known gaps: about 2 of the 25 approvals found across 432 real replies looked doubtful, and a few replies with a brief health point are dropped as saying nothing. A claim can still be cited to the wrong one of a creator's own posts.
 
 ## Running locally
 

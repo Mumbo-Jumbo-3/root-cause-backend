@@ -80,6 +80,18 @@ def get_claude_classifier_model(settings: Settings) -> ChatAnthropic:
     )
 
 
+def get_claude_reply_model(settings: Settings, model: str) -> ChatAnthropic:
+    # Replies are read one per call, in parallel. A slow one is worth less than the wait.
+    return ChatAnthropic(
+        model=model,
+        api_key=settings.anthropic_api_key,
+        max_tokens=1024,
+        timeout=15,
+        max_retries=1,
+        **_anthropic_thinking_kwargs(model),
+    )
+
+
 @lru_cache(maxsize=2)
 def voyage_client(api_key: str, *, post_matching: bool = False) -> voyageai.Client:
     # Keep in-flight matching calls bounded when the post budget expires.

@@ -99,20 +99,37 @@ def test_curated_archive_authors_earn_through_their_x_accounts():
     ]
 
 
-def test_replied_to_post_is_uncitable_context_not_creator_words():
+def test_what_a_post_responds_to_is_uncitable_context():
     from health_agent.trace import synthesis_documents
 
     post = {
         "handle": "Grimhood", "text": "It is not.", "url": "https://x.com/Grimhood/status/9",
-        "x_user_id": "1706137237", "context": "[Context — @stranger]: Glyphosate is harmless.",
+        "x_user_id": "1706137237", "context": "Responding to: whether glyphosate is harmless",
     }
     finding = {"claim": "It is not.", "relevance": "", "posts": [post], "published_at": "2026-03-15"}
     [doc] = synthesis_documents([], [("Trusted", "x-trusted", [finding])])
     # Claude cites only `source`; `context` is shown to the model but never cited or credited.
     assert doc.document["source"]["data"] == "@Grimhood: It is not."
-    assert doc.document["context"].startswith("Posted 2026-03-15\n@Grimhood was replying to")
-    assert doc.document["context"].endswith("[Context — @stranger]: Glyphosate is harmless.")
+    assert doc.document["context"].startswith("Posted 2026-03-15\n")
+    assert doc.document["context"].endswith("Responding to: whether glyphosate is harmless")
     assert "context" not in doc.source
+
+
+def test_a_backed_claim_is_cited_whole_and_credited_to_the_creator():
+    from health_agent.trace import synthesis_documents
+
+    text = "[Agreeing with @stranger: “Sleep matters. It heals.”] Exactly."
+    post = {
+        "handle": "Grimhood", "text": text, "url": "https://x.com/Grimhood/status/9",
+        "x_user_id": "1706137237", "backs_claim": True,
+    }
+    finding = {"claim": text, "relevance": "", "posts": [post]}
+    [doc] = synthesis_documents([], [("Trusted", "x-trusted", [finding])])
+    # One content block, so a citation can't show the claim without the agreement.
+    assert doc.document["source"] == {
+        "type": "content", "content": [{"type": "text", "text": f"@Grimhood: {text}"}]
+    }
+    assert citation_weights([cited("claim", 0)], [doc.source])[0]["x_user_id"] == "1706137237"
 
 
 def test_creators_own_earlier_post_is_cited_and_credited_from_its_own_document():
@@ -137,7 +154,8 @@ def test_creators_own_earlier_post_is_cited_and_credited_from_its_own_document()
         "@Outdoctrination: how is it impossible?", f"@Outdoctrination: {claim}",
     ]
     assert docs[1].source["url"] == "https://x.com/Outdoctrination/status/10"
-    assert "Other people's words in it are not evidence" in docs[0].document["context"]
+    assert claim in docs[0].document["context"]
+    assert "Impossible" not in str(docs[0].document)
     assert citation_weights([cited("claim", 1)], [d.source for d in docs]) == [
         {"x_user_id": "1108829119507238916", "handle": "Outdoctrination", "weight_chars": 5}
     ]

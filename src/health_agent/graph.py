@@ -437,11 +437,11 @@ Each X document holds one source post (or, for broader X search if posts were un
 a search summary). Ground claims directly in what the posts say rather than any summary,
 and use posts as evidence rather than repeating them verbatim.
 
-Trusted posts' context: a post's context may show what it replies to or quotes, each part
-labeled with its author's @handle. Use it to understand the creator's point, not as a source:
-- Other people's words are not evidence and may be exactly what the creator is disputing.
-  Never state them as a finding or attribute them to the creator. If the creator's answer
-  only makes sense with the question, say it was the question ("asked about X, they said Y").
+Reading trusted posts:
+- A post may open with [Agreeing with @someone: "..."]. The creator backed that claim, so
+  treat it as the creator's view, not @someone's.
+- A post's context may say what the creator was responding to. Use that to understand their
+  point, never as a source. If it is a claim they reject, mention it only as what they dispute.
 - The creator's own earlier posts are attached as separate documents when relevant. Take the
   claim from that document, so the citation shows the words that support it. If it isn't
   attached, leave the claim out.
@@ -487,8 +487,7 @@ Given:
 - The user's question
 - Retrieved RAG documents from the curated research archive
 - Relevant posts from trusted X accounts (and women's-health accounts when applicable).
-  Text a post replies to or quotes is marked as not evidence: judge only what the
-  creators themselves say.
+  A post's context is marked as not evidence: judge only what the creators themselves say.
 
 Decide:
 - "sufficient": boolean — true if the evidence is specific, on-topic, and comprehensive

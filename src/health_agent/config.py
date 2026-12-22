@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     anthropic_conversational_model: str = "claude-haiku-5-5"
     anthropic_judge_model: str = "claude-sonnet-5"
     anthropic_classifier_model: str = "claude-haiku-5-5"
+    # Reads what a creator does with the post they reply to or quote (replies.py). The small
+    # model finds approval too readily, so the approval model must confirm each one it finds.
+    anthropic_reply_model: str = "claude-haiku-5-5"
+    anthropic_approval_model: str = "claude-sonnet-5-5"
 
     embedding_model: str = "voyage-4-large"
 

@@ -37,6 +37,8 @@ def unpriced_models(settings) -> list[str]:
         (ANTHROPIC, settings.anthropic_conversational_model),
         (ANTHROPIC, settings.anthropic_judge_model),
         (ANTHROPIC, settings.anthropic_classifier_model),
+        (ANTHROPIC, settings.anthropic_reply_model),
+        (ANTHROPIC, settings.anthropic_approval_model),
         (VOYAGE, settings.embedding_model),
         (VOYAGE, settings.reranker_model),
         (XAI, settings.unrestricted_xai_model),

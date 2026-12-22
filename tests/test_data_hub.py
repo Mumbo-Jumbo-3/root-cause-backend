@@ -15,6 +15,7 @@ from health_agent.data_hub import (
     rerank_hits,
     search_trusted_posts,
 )
+from health_agent.replies import ReplyReading
 from health_agent.rag.retriever import clear_embedding_cache
 
 
@@ -185,19 +186,29 @@ def test_a_reply_is_not_scored_on_the_creators_own_earlier_posts():
     assert _rerank_document({**hit, "context": "cut-off text"}).endswith("\n\ncut-off text")
 
 
-def test_context_stays_out_of_the_creators_words():
+def test_other_peoples_words_never_leave_an_unread_reply():
     hit = {
         **_hit(1, handle="Grimhood", user_id="1706137237"),
-        "content": "[Context — @stranger]: Glyphosate is harmless.\n[Reply — @Grimhood]: It is not.",
         "own_text": "It is not.",
-        "context": "[Context — @stranger]: Glyphosate is harmless.",
-        "relevance_score": 0.8,
+        "context": (
+            "[Context — @grimhood]: Glyphosate harms the gut.\n"
+            "[Context — @stranger]: Glyphosate is harmless."
+        ),
     }
     finding = hit_to_finding(hit)
-    post = finding["posts"][0]
-    assert finding["claim"] == post["text"] == "It is not."
-    assert post["context"] == "[Context — @stranger]: Glyphosate is harmless."
+    assert finding["claim"] == finding["posts"][0]["text"] == "It is not."
+    assert finding["posts"][0]["context"] == "[Context — @grimhood]: Glyphosate harms the gut."
+    assert "harmless" not in str(finding)
     assert "not evidence" in format_posts_for_judge([finding])
+
+
+def test_a_backed_claim_leads_the_creators_words():
+    hit = {**_hit(1), "own_text": "Exactly.", "context": "[Context — @stranger]: Sleep matters. Buy X."}
+    reading = ReplyReading(about="sleep", backs="Sleep matters.", backs_author="@stranger")
+    post = hit_to_finding(hit, reading)["posts"][0]
+    assert post["text"] == "[Agreeing with @stranger: “Sleep matters.”] Exactly."
+    assert post["context"] == "Responding to: sleep"
+    assert "Buy X" not in str(post)
 
 
 def test_search_trusted_posts_scopes_target_handles_to_list():

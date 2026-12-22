@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from functools import lru_cache
 
 import httpx
@@ -12,13 +11,14 @@ from health_agent.config import Settings
 from health_agent.metering import record_usage
 from health_agent.models import voyage_client
 from health_agent.rag.retriever import embed_queries_cached
+from health_agent.replies import ReplyReading, own_context, others_context, read_replies
 
 logger = logging.getLogger(__name__)
 
 # Cap post text sent to reranker and synthesis; long threads are already chunked by Data Hub.
 MAX_POST_CHARS = 2000
-# The posts a creator replies to or quotes: enough to follow the point. Data Hub also returns
-# the creator's own earlier posts among these as separate hits, which is how they get cited.
+# The creator's own earlier posts above a reply: enough to follow the point. Data Hub also
+# returns them as separate hits, which is how they get cited.
 MAX_CONTEXT_CHARS = 1200
 RERANK_CONTEXT_CHARS = 400
 JUDGE_CONTEXT_CHARS = 300
@@ -87,25 +87,6 @@ def fetch_candidates(
     return [hit for hit in results if isinstance(hit, dict)]
 
 
-# Where each post starts in Data Hub's `context`, and who wrote it.
-_CONTEXT_POST_RE = re.compile(r"^(?=\[(?:Context —|Quoting) @(\w{1,15})\]: )", re.MULTILINE)
-
-
-def _others_context(hit: dict) -> str:
-    """The hit's context without the creator's own earlier posts."""
-    context = str(hit.get("context") or "").strip()
-    creator = str(hit.get("author_handle") or "").lower()
-    starts = list(_CONTEXT_POST_RE.finditer(context))
-    if not starts:
-        return context
-    ends = [match.start() for match in starts[1:]] + [len(context)]
-    return "".join(
-        context[match.start() : end]
-        for match, end in zip(starts, ends)
-        if match.group(1).lower() != creator
-    ).strip()
-
-
 def _rerank_document(hit: dict) -> str:
     """What the reranker scores: the creator's words first, then a little of what they answer.
 
@@ -116,7 +97,7 @@ def _rerank_document(hit: dict) -> str:
     """
     own = str(hit.get("own_text") or hit.get("content") or "")[:MAX_POST_CHARS]
     text = f"@{hit.get('author_handle', '')} ({_date_prefix(hit.get('published_at'))}): {own}"
-    context = _others_context(hit)
+    context = others_context(hit)
     if context:
         text += f"\n\n{context[:RERANK_CONTEXT_CHARS]}"
     return text
@@ -162,16 +143,22 @@ def rerank_hits(question: str, hits: list[dict], settings: Settings, *, max_post
     return _interleave_by_creator(relevant[:max_posts])
 
 
-def hit_to_finding(hit: dict) -> dict[str, object]:
+def hit_to_finding(hit: dict, reading: ReplyReading | None = None) -> dict[str, object]:
     """Adapt a reranked Data Hub hit into the trace & synthesis finding shape.
 
-    The post's text is only the creator's own words; what it replies to or quotes rides
-    along as `context`, which synthesis shows but can never cite or credit to the creator.
+    The post's text is the creator's own words, led by the claim they backed if there is one,
+    so the citation shows both. Nothing else other people wrote is passed on: `context` holds
+    only the topic or question the post was about and the creator's own earlier posts.
     """
     handle = str(hit.get("author_handle") or "").strip()
     url = str(hit.get("canonical_url") or "").strip()
     content = str(hit.get("own_text") or hit.get("content") or "").strip()[:MAX_POST_CHARS]
-    context = str(hit.get("context") or "").strip()[:MAX_CONTEXT_CHARS]
+    if reading and reading.backs:
+        content = f"[Agreeing with {reading.backs_author}: “{reading.backs}”] {content}"
+    notes = [f"Responding to: {reading.about}"] if reading and reading.about else []
+    if own := own_context(hit)[:MAX_CONTEXT_CHARS]:
+        notes.append(own)
+    context = "\n".join(notes)
     x_user_id = str(hit.get("author_x_user_id") or "").strip() or None
     published = _date_prefix(hit.get("published_at"))
     unit_type = str(hit.get("unit_type") or "post")
@@ -182,6 +169,8 @@ def hit_to_finding(hit: dict) -> dict[str, object]:
         post["x_user_id"] = x_user_id
     if context:
         post["context"] = context
+    if reading and reading.backs:
+        post["backs_claim"] = True
 
     finding: dict[str, object] = {
         "claim": content,
@@ -212,7 +201,7 @@ def format_posts_for_judge(findings: list[dict[str, object]]) -> str:
             block = f"{header}: {str(post.get('text') or '')[:1200]}"
             if post.get("context"):
                 block += (
-                    "\n  (In reply to or quoting, not evidence: "
+                    "\n  (Context, not evidence: "
                     f"{str(post['context'])[:JUDGE_CONTEXT_CHARS]})"
                 )
             blocks.append(block)
@@ -253,4 +242,4 @@ def search_trusted_posts(
         settings=settings,
     )
     ranked = rerank_hits(question, hits, settings, max_posts=max_posts)
-    return [hit_to_finding(hit) for hit in ranked]
+    return [hit_to_finding(hit, reading) for hit, reading in read_replies(ranked, settings)]

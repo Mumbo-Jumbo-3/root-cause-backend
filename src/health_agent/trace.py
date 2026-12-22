@@ -271,22 +271,22 @@ def finding_document(
         else:
             lines = [f"Posted {item['published_at']}"] if item.get("published_at") else []
             if post.get("context"):
-                # Claude never cites a document's context, so a creator is never credited
-                # for the words of the post they answer or quote. Their own earlier posts
-                # come from Data Hub as documents of their own.
-                lines.append(
-                    f"@{post['handle']} was replying to or quoting the following. It is here "
-                    "only to explain their reply. Other people's words in it are not evidence "
-                    f"and may be what @{post['handle']} disputes:\n"
-                    f"{post['context']}"
-                )
+                # Claude never cites a document's context. Other people's posts never get
+                # this far (replies.py), and the creator's own earlier posts come from Data
+                # Hub as documents of their own.
+                lines.append(f"To help you understand the post, not a source:\n{post['context']}")
             context = "\n".join(lines) or None
     else:
         data = str(item["claim"])
         context = why or None
+    source: dict[str, object] = {"type": "text", "media_type": "text/plain", "data": data}
+    if post and post.get("backs_claim"):
+        # Claude cites plain text by the sentence, which could show the claim without the
+        # creator's agreement or the reverse. A content block is always cited whole.
+        source = {"type": "content", "content": [{"type": "text", "text": data}]}
     document: dict[str, object] = {
         "type": "document",
-        "source": {"type": "text", "media_type": "text/plain", "data": data},
+        "source": source,
         "title": title,
         "citations": {"enabled": True},
     }
