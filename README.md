@@ -109,6 +109,16 @@ uv run health-agent eval-rag --strategy both --mode production-context
 
 Scores are the judge's 1–10 means. Some cautions: v2's answers run longer (951 words on average against 708 for Grok), and judges can favor length. That run also showed the judge only each answer's first 40 excerpts, which hid 101 of v2's 1,167 (2 of Grok's 738), so v2's grounding may be scored slightly low; the cap is gone now. And 14% of v1's trusted-X citations (78 of 563) quoted the post a creator was replying to or quoting, not the creator; v2 has none, because it can't cite those.
 
+**Citing creators' earlier posts (2026-12-21).** Data Hub now returns a creator's own earlier posts with the replies that follow them and rejoins split threads; Root Cause cites those posts directly and no longer scores a reply on them. Same 30 questions and judge, with every cited excerpt shown. `v3` is `fcc9eb1` plus the reranker change committed with these results; `control` is the previous Root Cause (`f7b2481`) on the new Data Hub.
+
+| Pair | Wins | Ties |
+| ---- | ---: | ---: |
+| v2 / control | 9 / 6 | 15 |
+| control / v3 | 10 / 13 | 7 |
+| v2 / v3 | 13 / 5 | 12 |
+
+None of these is clearly more than chance (sign test p = 0.61, 0.68, 0.10), so read this as no measurable change in overall quality, not an improvement. Watch women's health: v2 won 9 of its 10 comparisons there and tied the other, though that is five questions against one v2 answer each. Very short quotes ("Sure.") are still cited about as often as before.
+
 ## Running locally
 
 Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Postgres with the `pgvector` extension.

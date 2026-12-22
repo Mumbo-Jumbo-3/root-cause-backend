@@ -8,6 +8,7 @@ import pytest
 
 from health_agent.config import Settings
 from health_agent.data_hub import (
+    _rerank_document,
     fetch_candidates,
     format_posts_for_judge,
     hit_to_finding,
@@ -164,6 +165,24 @@ def test_hit_to_finding_and_judge_formatting():
 
     formatted = format_posts_for_judge([finding])
     assert "@Grimhood (2026-03-15): Magnesium supports deep sleep." == formatted
+
+
+def test_a_reply_is_not_scored_on_the_creators_own_earlier_posts():
+    hit = {
+        **_hit(1, handle="Outdoctrination"),
+        "own_text": "how is it impossible?",
+        "context": (
+            "[Context — @outdoctrination]: Bodybuilders have dieting right.\n\nHigh carb.\n"
+            "[Context — @stranger]: Nobody can eat\nthat much lean protein.\n"
+            "[Quoting @Outdoctrination]: Eat less, move more is a scam."
+        ),
+    }
+    assert _rerank_document(hit) == (
+        "@Outdoctrination (2026-03-15): how is it impossible?\n\n"
+        "[Context — @stranger]: Nobody can eat\nthat much lean protein."
+    )
+    # Context in a form we don't recognize is kept whole rather than guessed at.
+    assert _rerank_document({**hit, "context": "cut-off text"}).endswith("\n\ncut-off text")
 
 
 def test_context_stays_out_of_the_creators_words():

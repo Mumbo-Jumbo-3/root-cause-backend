@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from functools import lru_cache
 
 import httpx
@@ -86,15 +87,36 @@ def fetch_candidates(
     return [hit for hit in results if isinstance(hit, dict)]
 
 
+# Where each post starts in Data Hub's `context`, and who wrote it.
+_CONTEXT_POST_RE = re.compile(r"^(?=\[(?:Context —|Quoting) @(\w{1,15})\]: )", re.MULTILINE)
+
+
+def _others_context(hit: dict) -> str:
+    """The hit's context without the creator's own earlier posts."""
+    context = str(hit.get("context") or "").strip()
+    creator = str(hit.get("author_handle") or "").lower()
+    starts = list(_CONTEXT_POST_RE.finditer(context))
+    if not starts:
+        return context
+    ends = [match.start() for match in starts[1:]] + [len(context)]
+    return "".join(
+        context[match.start() : end]
+        for match, end in zip(starts, ends)
+        if match.group(1).lower() != creator
+    ).strip()
+
+
 def _rerank_document(hit: dict) -> str:
     """What the reranker scores: the creator's words first, then a little of what they answer.
 
     A reply like "No, the opposite is true" only means something next to its parent, but
     the parent must not carry the score, so it is clipped and placed after the creator.
+    The creator's own earlier posts are left out: they are hits themselves, and would lift
+    a reply like "how is it impossible?" into a slot on words it can't be cited for.
     """
     own = str(hit.get("own_text") or hit.get("content") or "")[:MAX_POST_CHARS]
     text = f"@{hit.get('author_handle', '')} ({_date_prefix(hit.get('published_at'))}): {own}"
-    context = str(hit.get("context") or "").strip()
+    context = _others_context(hit)
     if context:
         text += f"\n\n{context[:RERANK_CONTEXT_CHARS]}"
     return text
