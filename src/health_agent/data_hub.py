@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 
 # Cap post text sent to reranker and synthesis; long threads are already chunked by Data Hub.
 MAX_POST_CHARS = 2000
-# Other people's posts that a creator replies to or quotes: enough to follow the point.
+# The posts a creator replies to or quotes: enough to follow the point. Data Hub also returns
+# the creator's own earlier posts among these as separate hits, which is how they get cited.
 MAX_CONTEXT_CHARS = 1200
 RERANK_CONTEXT_CHARS = 400
 JUDGE_CONTEXT_CHARS = 300

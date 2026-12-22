@@ -113,3 +113,31 @@ def test_replied_to_post_is_uncitable_context_not_creator_words():
     assert doc.document["context"].startswith("Posted 2026-03-15\n@Grimhood was replying to")
     assert doc.document["context"].endswith("[Context — @stranger]: Glyphosate is harmless.")
     assert "context" not in doc.source
+
+
+def test_creators_own_earlier_post_is_cited_and_credited_from_its_own_document():
+    from health_agent.data_hub import hit_to_finding
+    from health_agent.trace import synthesis_documents
+
+    creator = {"author_handle": "Outdoctrination", "author_x_user_id": "1108829119507238916"}
+    claim = "Bodybuilders have gotten fat loss almost 100% right."
+    # Data Hub returns the reply, then the creator's post above it as a hit of its own.
+    reply = {
+        **creator, "canonical_url": "https://x.com/Outdoctrination/status/12",
+        "own_text": "how is it impossible?", "published_at": "2026-03-22T12:00:00Z",
+        "context": f"[Context — @Outdoctrination]: {claim}\n[Context — @stranger]: Impossible.",
+    }
+    parent = {
+        **creator, "canonical_url": "https://x.com/Outdoctrination/status/10",
+        "own_text": claim, "context": "", "published_at": "2026-03-21T12:00:00Z",
+    }
+    findings = [hit_to_finding(reply), hit_to_finding(parent)]
+    docs = synthesis_documents([], [("Trusted", "x-trusted", findings)])
+    assert [d.document["source"]["data"] for d in docs] == [
+        "@Outdoctrination: how is it impossible?", f"@Outdoctrination: {claim}",
+    ]
+    assert docs[1].source["url"] == "https://x.com/Outdoctrination/status/10"
+    assert "Other people's words in it are not evidence" in docs[0].document["context"]
+    assert citation_weights([cited("claim", 1)], [d.source for d in docs]) == [
+        {"x_user_id": "1108829119507238916", "handle": "Outdoctrination", "weight_chars": 5}
+    ]

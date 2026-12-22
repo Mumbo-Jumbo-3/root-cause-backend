@@ -247,7 +247,7 @@ def _judge_models():
 
 
 def _present(row: dict) -> str:
-    excerpts = "\n".join(f"- {c['quote'][:300]}" for c in row["citations"][:40]) or "(none)"
+    excerpts = "\n".join(f"- {c['quote'][:300]}" for c in row["citations"]) or "(none)"
     return f"{row['answer']}\n\nCited excerpts:\n{excerpts}"
 
 

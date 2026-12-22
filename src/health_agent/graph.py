@@ -421,17 +421,22 @@ Each X document holds one source post (or, for broader X search if posts were un
 a search summary). Ground claims directly in what the posts say rather than any summary,
 and use posts as evidence rather than repeating them verbatim.
 
-Trusted posts' context: a post's context may show what it replies to or quotes. That text
-was written by someone else (or earlier), is not a trusted source, and may be exactly what
-the creator is disputing. Use it only to understand the creator's point; never state it as
-a finding or attribute it to the creator.
+Trusted posts' context: a post's context may show what it replies to or quotes, each part
+labeled with its author's @handle. Use it to understand the creator's point, not as a source:
+- Other people's words are not evidence and may be exactly what the creator is disputing.
+  Never state them as a finding or attribute them to the creator. If the creator's answer
+  only makes sense with the question, say it was the question ("asked about X, they said Y").
+- The creator's own earlier posts are attached as separate documents when relevant. Take the
+  claim from that document, so the citation shows the words that support it. If it isn't
+  attached, leave the claim out.
 
 Weighing trusted posts:
 - A point that several creators make independently is stronger evidence than one creator's
   view. Say when creators agree, and cite each of them.
 - A point only one creator makes is that creator's view: attribute it to them.
 - Each post's context gives its date. If one creator's posts directly contradict each other,
-  prefer the newer one and say that their view changed.
+  prefer the newer one and say that their view changed. If a creator corrects their own post,
+  use only the corrected version.
 
 Write a comprehensive, practical response that prioritizes those sources in that order.
 Ground specific claims in the attached documents so they carry citations. Do not write

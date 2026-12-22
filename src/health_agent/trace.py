@@ -272,10 +272,12 @@ def finding_document(
             lines = [f"Posted {item['published_at']}"] if item.get("published_at") else []
             if post.get("context"):
                 # Claude never cites a document's context, so a creator is never credited
-                # for the words of the post they answer or quote.
+                # for the words of the post they answer or quote. Their own earlier posts
+                # come from Data Hub as documents of their own.
                 lines.append(
-                    f"@{post['handle']} was replying to or quoting the following. It is not "
-                    "a trusted source and may be what they dispute; it is not evidence:\n"
+                    f"@{post['handle']} was replying to or quoting the following. It is here "
+                    "only to explain their reply. Other people's words in it are not evidence "
+                    f"and may be what @{post['handle']} disputes:\n"
                     f"{post['context']}"
                 )
             context = "\n".join(lines) or None
