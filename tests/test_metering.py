@@ -69,12 +69,20 @@ def run_turn(monkeypatch):
             }],
         })
 
-    def claude(self, messages, **kwargs):
+    def claude(self, messages, config=None, **kwargs):
         system = messages[0].content
         if "prepare the user" in system:
-            text = '{"is_womens_health": true, "search_queries": ["another query"]}'
+            assert kwargs["output_config"]["format"]["type"] == "json_schema"
+            text = json.dumps({
+                "standalone_question": "test",
+                "is_womens_health": True,
+                "route": "research",
+                "search_queries": ["another query"],
+                "target_handles": [],
+            })
         elif "evaluating" in system:
-            text = '{"sufficient": false}'
+            assert kwargs["output_config"]["format"]["type"] == "json_schema"
+            text = json.dumps({"sufficient": False, "reason": "needs more"})
         else:
             text = "answer"
         return AIMessage(content=text, usage_metadata={

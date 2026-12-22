@@ -15,7 +15,9 @@ from health_agent.graph import (
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     SYNTHESIS_FALLBACK_TEXT,
+    QuestionAnalysis,
     SearchFinding,
+    SufficiencyVerdict,
     _coerce_findings_payload,
     _conversation_transcript,
     _normalize_findings,
@@ -64,19 +66,63 @@ def _make_claude_model(captured=None):
     return model
 
 
-def _make_json_model(payload):
+_STRUCTURED_DEFAULTS = {
+    QuestionAnalysis: {
+        "standalone_question": "",
+        "is_womens_health": False,
+        "route": "research",
+        "search_queries": [],
+        "target_handles": [],
+    },
+    SufficiencyVerdict: {
+        "sufficient": False,
+        "reason": "",
+    },
+}
+
+
+def _make_json_model(
+    *payloads,
+    error: Exception | None = None,
+    parsing_error: Exception | None = None,
+    usage_metadata: dict | None = None,
+):
     model = MagicMock()
-    model.invoke = lambda messages, **kwargs: AIMessage(content=json.dumps(payload))
+    model.invoke = MagicMock()
+
+    def fake_with_structured_output(schema, *, method=None, include_raw=False, **kwargs):
+        assert method == "json_schema"
+        assert include_raw is True
+        if error is not None:
+            model.invoke.side_effect = error
+        elif parsing_error is not None:
+            model.invoke.return_value = {
+                "raw": AIMessage(content="", usage_metadata=usage_metadata),
+                "parsed": None,
+                "parsing_error": parsing_error,
+            }
+        else:
+            responses = [
+                {
+                    "raw": AIMessage(content="", usage_metadata=usage_metadata),
+                    "parsed": schema(**{**_STRUCTURED_DEFAULTS.get(schema, {}), **payload}),
+                    "parsing_error": None,
+                }
+                for payload in payloads
+            ]
+            if len(responses) == 1:
+                model.invoke.return_value = responses[0]
+            else:
+                model.invoke.side_effect = responses
+        return model
+
+    model.with_structured_output = MagicMock(side_effect=fake_with_structured_output)
     return model
 
 
 def _make_tracked_json_model(payload):
-    """Like `_make_json_model` but `model.invoke` is itself a MagicMock so tests
-    can assert on `.call_count` (e.g. to prove a gate short-circuit didn't call
-    the judge)."""
-    model = MagicMock()
-    model.invoke = MagicMock(return_value=AIMessage(content=json.dumps(payload)))
-    return model
+    """Alias kept for clarity when tests assert on `.invoke.call_count`."""
+    return _make_json_model(payload)
 
 
 @pytest.fixture(autouse=True)
@@ -1166,8 +1212,7 @@ def test_follow_up_is_researched_as_a_standalone_question():
 
 
 def test_follow_up_is_researched_as_written_when_the_classifier_fails():
-    classifier = MagicMock()
-    classifier.invoke = MagicMock(side_effect=RuntimeError("classifier down"))
+    classifier = _make_json_model(error=RuntimeError("classifier down"))
 
     run = _two_turn_run(classifier)
 
@@ -1381,11 +1426,10 @@ def test_research_only_runs_ignore_a_conversational_route():
 
 
 def test_conversational_followup_after_research_clears_trace_and_sources():
-    classifier = MagicMock()
-    classifier.invoke.side_effect = [
-        AIMessage(content='{"is_womens_health": false, "route": "research"}'),
-        AIMessage(content='{"is_womens_health": false, "route": "conversational"}'),
-    ]
+    classifier = _make_json_model(
+        {"is_womens_health": False, "route": "research"},
+        {"is_womens_health": False, "route": "conversational"},
+    )
     synth_claude = MagicMock()
     synth_claude.invoke.return_value = AIMessage(
         content=[{"type": "text", "text": "detailed answer", "citations": [{"document_index": 0}]}]
@@ -1413,3 +1457,66 @@ def test_conversational_followup_after_research_clears_trace_and_sources():
     assert second["answer_sources"] == []
     assert second["creator_weights"] == []
     assert conv_captured["messages"][-2].content == "detailed answer"
+
+
+def test_structured_output_schemas_require_all_fields_in_anthropic_json_schema():
+    from anthropic import transform_schema
+
+    classifier_schema = transform_schema(QuestionAnalysis)
+    assert set(classifier_schema["required"]) == {
+        "standalone_question",
+        "is_womens_health",
+        "route",
+        "search_queries",
+        "target_handles",
+    }
+    assert classifier_schema["additionalProperties"] is False
+
+    judge_schema = transform_schema(SufficiencyVerdict)
+    assert set(judge_schema["required"]) == {"sufficient", "reason"}
+    assert judge_schema["additionalProperties"] is False
+
+
+def test_judge_parsing_error_meters_usage_and_fails_safe():
+    usage = {"input_tokens": 12, "output_tokens": 4, "total_tokens": 16}
+    judge = _make_json_model(parsing_error=ValueError("truncated"), usage_metadata=usage)
+    fn = _get_node_func("sufficiency_gate", judge=judge)
+
+    result = fn(
+        _base_gate_state(
+            trusted_status=STATUS_SUCCESS,
+            base_status=STATUS_SUCCESS,
+            enrich_status=STATUS_SUCCESS,
+        )
+    )
+
+    assert result["sufficient"] is False
+    assert result["gate_reason"] == ""
+    assert result["usage_records"] == [
+        {
+            "node": "sufficiency_gate",
+            "provider": "anthropic",
+            "model": "claude-sonnet-5",
+            "usage": usage,
+        }
+    ]
+
+
+def test_classifier_parsing_error_meters_usage_and_falls_back_to_research():
+    usage = {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20}
+    classifier = _make_json_model(parsing_error=ValueError("truncated"), usage_metadata=usage)
+    fn = _get_node_func("classify_womens_health", classifier=classifier)
+
+    result = fn({"messages": [HumanMessage(content="magnesium for sleep?")]})
+
+    assert result["route"] == "research"
+    assert result["is_womens_health"] is False
+    assert result["question"] == "magnesium for sleep?"
+    assert result["usage_records"].value == [
+        {
+            "node": "classify_womens_health",
+            "provider": "anthropic",
+            "model": "claude-haiku-5-5",
+            "usage": usage,
+        }
+    ]

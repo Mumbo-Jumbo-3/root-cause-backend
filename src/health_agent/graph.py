@@ -123,11 +123,11 @@ class UnrestrictedSearchAnalysis(BaseModel):
 
 
 class QuestionAnalysis(BaseModel):
-    is_womens_health: bool = False
-    standalone_question: str = ""
-    route: Literal["conversational", "research"] = ROUTE_RESEARCH
-    search_queries: list[str] = Field(default_factory=list)
-    target_handles: list[str] = Field(default_factory=list)
+    standalone_question: str
+    is_womens_health: bool
+    route: Literal["conversational", "research"]
+    search_queries: list[str]
+    target_handles: list[str]
 
     @field_validator("route", mode="before")
     @classmethod
@@ -146,6 +146,21 @@ class QuestionAnalysis(BaseModel):
         if isinstance(value, list):
             return [str(v) for v in value if isinstance(v, str) and v.strip()]
         return []
+
+
+class SufficiencyVerdict(BaseModel):
+    sufficient: bool
+    reason: str
+
+
+def _invoke_structured(model, messages: list, model_name: str):
+    response = model.invoke(messages)
+    raw = response.get("raw")
+    if raw is not None:
+        record_usage("anthropic", model_name, raw.usage_metadata)
+    if response.get("parsing_error") is not None or response.get("parsed") is None:
+        raise response.get("parsing_error") or ValueError("Structured output returned no parsed model")
+    return response["parsed"]
 
 
 def _bounded_history(messages: list) -> list:
@@ -342,8 +357,12 @@ def build_graph(settings: Settings, checkpointer=None):
     unrestricted_grok = get_unrestricted_grok_model(settings)
     claude = get_claude_synthesis_model(settings)
     conversational_claude = get_claude_conversational_model(settings)
-    judge = get_claude_judge_model(settings)
-    classifier = get_claude_classifier_model(settings)
+    judge = get_claude_judge_model(settings).with_structured_output(
+        SufficiencyVerdict, method="json_schema", include_raw=True
+    )
+    classifier = get_claude_classifier_model(settings).with_structured_output(
+        QuestionAnalysis, method="json_schema", include_raw=True
+    )
     accounts = ", ".join(f"@{a}" for a in settings.trusted_x_accounts)
     womens_health_accounts = ", ".join(
         f"@{a}" for a in settings.womens_health_x_accounts
@@ -400,10 +419,7 @@ Tracked women's-health accounts: {womens_health_accounts}
    "conversational".
 5. "target_handles": array of handles from the tracked lists ONLY IF the user explicitly
    asks about a specific creator (e.g. "What does Grimhood recommend..."). Empty array []
-   otherwise.
-
-Return ONLY a JSON object: {{"standalone_question": "...", "is_womens_health": false, "route": "research", "search_queries": ["..."], "target_handles": []}}.
-Do not include any text outside the JSON object."""
+   otherwise."""
 
     conversational_system = """You are a knowledgeable health and wellness assistant.
 Respond concisely and helpfully to the user's message using only the conversation context.
@@ -460,15 +476,13 @@ Given:
   Text a post replies to or quotes is marked as not evidence: judge only what the
   creators themselves say.
 
-Return ONLY a JSON object with:
+Decide:
 - "sufficient": boolean — true if the evidence is specific, on-topic, and comprehensive
   enough to form a practical answer; false if key aspects of the question are uncovered,
   evidence is thin, or sources conflict in ways that need external corroboration.
 - "reason": one short sentence shown to the user explaining the verdict: what the
   evidence covers well, or which aspect of the question it leaves thin. Plain language;
-  don't name internal channels or systems.
-
-Do not include any text outside the JSON object."""
+  don't name internal channels or systems."""
 
     def classify_womens_health(state: AgentState):
         _emit_phase("classify_womens_health", "started")
@@ -485,15 +499,14 @@ Do not include any text outside the JSON object."""
             else latest
         )
         try:
-            raw = classifier.invoke(
+            result: QuestionAnalysis = _invoke_structured(
+                classifier,
                 [
                     SystemMessage(content=classifier_system),
                     HumanMessage(content=classifier_user),
-                ]
+                ],
+                settings.anthropic_classifier_model,
             )
-            record_usage("anthropic", settings.anthropic_classifier_model, raw.usage_metadata)
-            parsed = _parse_json_content(_extract_raw_content(raw))
-            result = QuestionAnalysis(**parsed)
             # A first message is researched verbatim; only follow-ups are rewritten.
             question = (transcript and result.standalone_question.strip()) or latest
             route = ROUTE_RESEARCH if state.get("research_only") else result.route
@@ -872,17 +885,17 @@ Do not include any text outside the JSON object."""
         judge_sections.append(f"## Retrieved Documents\n{state['rag_context']}")
         judge_user = "\n\n".join(judge_sections)
         try:
-            raw = judge.invoke(
-                [SystemMessage(content=judge_system), HumanMessage(content=judge_user)]
+            verdict: SufficiencyVerdict = _invoke_structured(
+                judge,
+                [SystemMessage(content=judge_system), HumanMessage(content=judge_user)],
+                settings.anthropic_judge_model,
             )
-            record_usage("anthropic", settings.anthropic_judge_model, raw.usage_metadata)
-            parsed = _parse_json_content(_extract_raw_content(raw))
-            sufficient = bool(parsed.get("sufficient", False))
-            reason = str(parsed.get("reason", "")).strip()
+            sufficient = verdict.sufficient
+            reason = verdict.reason.strip()
             logger.info(
                 "Sufficiency judge decided sufficient=%s reason=%s",
                 sufficient,
-                parsed.get("reason", ""),
+                reason,
             )
         except Exception:
             logger.exception("Sufficiency judge failed; defaulting to insufficient")
