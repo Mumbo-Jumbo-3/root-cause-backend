@@ -159,3 +159,16 @@ def test_creators_own_earlier_post_is_cited_and_credited_from_its_own_document()
     assert citation_weights([cited("claim", 1)], [d.source for d in docs]) == [
         {"x_user_id": "1108829119507238916", "handle": "Outdoctrination", "weight_chars": 5}
     ]
+
+
+def test_an_account_named_for_a_brand_tells_claude_who_writes_it():
+    from health_agent.trace import synthesis_documents
+
+    def context(handle):
+        post = {"handle": handle, "text": "t", "url": f"https://x.com/{handle}/status/1"}
+        finding = {"claim": "t", "source_urls": [post["url"]], "posts": [post]}
+        [doc] = synthesis_documents([], [("Trusted", "x-trusted", [finding])])
+        return doc.document.get("context")
+
+    assert context("foundmyfitness") == "Written by Dr. Rhonda Patrick (she/her)"
+    assert context("Outdoctrination") is None

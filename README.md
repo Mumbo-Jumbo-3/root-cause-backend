@@ -154,6 +154,19 @@ Replies that make no health point and back nothing ("Eager to see the outcome!")
 
 Known gaps: about 2 of the 25 approvals found across 432 real replies looked doubtful, and a few replies with a brief health point are dropped as saying nothing. A claim can still be cited to the wrong one of a creator's own posts.
 
+### Naming creators
+
+**Names instead of "one creator says" (2026-12-22).** The prompt asked Claude to flag points only one creator makes, but also to leave names out of the advice, so it wrote "one creator says" even though a rule banned the phrase. The rule now says what to do instead: use the name or handle. Claude also guessed "he" for @foundmyfitness, so her posts' context now says who writes them (`CREATOR_NAMES` in [`trace.py`](src/health_agent/trace.py)).
+
+`names-v1` against `replies-v1`, same 30 questions:
+
+| Build | Wins / losses / ties | Accuracy | Usefulness | Grounding | Perspectives | Readability | Vague phrases |
+| ----- | -------------------: | -------: | ---------: | --------: | -----------: | ----------: | ------------: |
+| `replies-v1` | 9 / 14 / 7 | 7.18 | 7.75 | 6.55 | 7.70 | 7.32 | 53 in 20 answers |
+| `names-v1` | 14 / 9 / 7 | 7.42 | 7.83 | 6.67 | 7.65 | 7.65 | 8 in 8 answers |
+
+The wins are within chance (sign test p = 0.40), so read this as fixing the wording without a measurable change in quality. "Vague phrases" is a regex count, and one of the 8 is a false match. `names-v1` lost four of the five named-creator questions and tied the other; two fresh runs of those five on both builds split 3 wins, 4 losses and 3 ties, so that didn't repeat. Two questions were rerun because Data Hub timed out with 12 questions running at once.
+
 ## Running locally
 
 Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Postgres with the `pgvector` extension.

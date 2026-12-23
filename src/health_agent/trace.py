@@ -250,6 +250,10 @@ def phase_event(
     return event
 
 
+# Who runs an account whose handle doesn't say, so the answer doesn't guess "he".
+CREATOR_NAMES = {"foundmyfitness": "Dr. Rhonda Patrick (she/her)"}
+
+
 def finding_document(
     item: dict[str, object], channel: str, post: dict | None
 ) -> dict[str, object]:
@@ -270,6 +274,8 @@ def finding_document(
             context = f"Summary: {item['claim']}\n{why}"
         else:
             lines = [f"Posted {item['published_at']}"] if item.get("published_at") else []
+            if name := CREATOR_NAMES.get(str(post["handle"]).lower()):
+                lines.append(f"Written by {name}")
             if post.get("context"):
                 # Claude never cites a document's context. Other people's posts never get
                 # this far (replies.py), and the creator's own earlier posts come from Data
