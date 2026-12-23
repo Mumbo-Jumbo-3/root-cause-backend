@@ -43,4 +43,5 @@ class AgentState(TypedDict):
     synthesis_ok: bool
     creator_weights: list[dict]
     answer_sources: list[dict]
+    cited_answer: str
     usage_records: Annotated[list[dict], operator.add]

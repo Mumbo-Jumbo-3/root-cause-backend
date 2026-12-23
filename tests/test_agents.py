@@ -286,7 +286,9 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
                             json={"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {
                                 "protocolVersion": "2025-06-18", "capabilities": {},
                                 "clientInfo": {"name": "test", "version": "1"}}})
-        assert "without asking first" in hello.json()["result"]["instructions"]
+        instructions = hello.json()["result"]["instructions"]
+        assert "without asking first" in instructions
+        assert "relay it before anything of your own" in instructions
         failed, _ = mcp_call(client, bearer(key), "ask_root_cause", question="x" * 8001)
         assert failed
 
@@ -299,7 +301,8 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         assert not failed
         conversation = answer["conversation_id"]
         assert answer == {
-            "answer": "Zinc.", "sources": [{"title": "Zinc guide"}],
+            "answer": "Zinc. (Zinc guide)",
+            "sources": [{"title": "Zinc guide", "quotes": ["Zinc helps."]}],
             "conversation_id": conversation,
             "usage": {"cost_usd": "0.36", "creator_share_usd": "0.00",
                       "remaining_balance_usd": "0.64", "low_balance": True,

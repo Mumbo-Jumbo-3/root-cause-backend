@@ -1238,7 +1238,8 @@ def test_graph_reports_only_this_answers_cited_sources_and_coverage():
     claude = MagicMock()
     claude.invoke.side_effect = [
         AIMessage(content=[{
-            "type": "text", "text": "yes", "citations": [{"document_index": 0}]
+            "type": "text", "text": "yes",
+            "citations": [{"document_index": 0, "cited_text": "the post"}],
         }]),
         AIMessage(content="  "),
     ]
@@ -1255,14 +1256,17 @@ def test_graph_reports_only_this_answers_cited_sources_and_coverage():
         second = graph.invoke({"messages": [HumanMessage(content="another")]}, config)
     assert first["synthesis_ok"] is True
     assert first["answer_sources"] == [
-        {"title": "Trusted X accounts — @original", "url": "https://x.com/original/status/123", "handle": "original"}
+        {"title": "Trusted X accounts — @original", "url": "https://x.com/original/status/123",
+         "handle": "original", "quotes": ["the post"]}
     ]
+    assert first["cited_answer"] == "yes ([@original](https://x.com/original/status/123))"
     assert first["creator_weights"] == [
         {"x_user_id": "451", "handle": "original", "weight_chars": 3}
     ]
     assert second["messages"][-1].content == SYNTHESIS_FALLBACK_TEXT
     assert second["synthesis_ok"] is False
     assert second["answer_sources"] == second["creator_weights"] == []
+    assert second["cited_answer"] == ""
 
 
 def test_sufficiency_gate_fast_passes_on_strong_reranked_evidence():

@@ -170,7 +170,7 @@ async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | N
     """REST and MCP entry point. Returns the REST shape or raises HTTPException."""
     run = await asyncio.to_thread(Run.prepare, user_id, question, conversation_id)
     try:
-        # The calling agent rewrites answers itself, so every call it pays for is researched.
+        # Agents call this for research, so every call they pay for is researched.
         values, charge = await run.execute(graph, research_only=True)
     except Exception:
         logger.exception("Research failed")
@@ -179,7 +179,7 @@ async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | N
         raise HTTPException(502, "Research produced no answer. You were not charged.")
     answer = values["messages"][-1]
     result = {
-        "answer": answer.content, "citations": values.get("answer_sources", []),
+        "answer": values["cited_answer"], "citations": values.get("answer_sources", []),
         "conversation_id": run.thread_id, "usage": charge,
     }
     if include_trace:

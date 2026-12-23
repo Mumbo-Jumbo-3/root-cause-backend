@@ -49,7 +49,8 @@ class Graph:
             "messages": [*history, question, answer],
             "usage_records": [{"provider": "anthropic", "model": "claude-haiku-4-5-20251001",
                                "usage": {"input_tokens": self.input_tokens, "output_tokens": 0}}],
-            "answer_sources": [{"title": "Zinc guide"}],
+            "answer_sources": [{"title": "Zinc guide", "quotes": ["Zinc helps."]}],
+            "cited_answer": "Zinc. (Zinc guide)",
             "creator_weights": [{"x_user_id": "17", "handle": "writer", "weight_chars": "5/2"}],
             "synthesis_ok": True,
         }
@@ -74,8 +75,8 @@ async def test_settle_partial_funding_and_cap_debt(client, db_session_factory, c
     assert response.status_code == 200, response.text
     result = response.json()
     assert result == {
-        "answer": "Zinc.", "conversation_id": result["conversation_id"],
-        "citations": [{"title": "Zinc guide"}],
+        "answer": "Zinc. (Zinc guide)", "conversation_id": result["conversation_id"],
+        "citations": [{"title": "Zinc guide", "quotes": ["Zinc helps."]}],
         "usage": {"cost_usd": "0.300001", "creator_share_usd": "0.075000",
                   "remaining_balance_usd": "-0.050000"},
     }

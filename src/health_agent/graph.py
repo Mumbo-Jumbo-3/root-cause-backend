@@ -10,7 +10,7 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, field_validator
 
-from health_agent.attribution import citation_weights, cited_sources
+from health_agent.attribution import citation_weights, cited_sources, inline_citations
 from health_agent.config import Settings
 from health_agent.data_hub import format_posts_for_judge, search_trusted_posts
 from health_agent.metering import ensure_search_usage, metered, record_usage
@@ -503,6 +503,7 @@ Decide:
         turn_start = {
             "trace": TRACE_RESET, "run_started_at": time.time(),
             "synthesis_ok": False, "creator_weights": [], "answer_sources": [],
+            "cited_answer": "",
         }
         *history, last_message = state["messages"]
         latest = _message_text(last_message)
@@ -1122,6 +1123,7 @@ Decide:
             "synthesis_ok": synthesis_ok,
             "creator_weights": citation_weights(response.content, sources) if synthesis_ok else [],
             "answer_sources": cited_sources(response.content, sources) if synthesis_ok else [],
+            "cited_answer": inline_citations(response.content, sources) if synthesis_ok else "",
         }
 
     graph = StateGraph(AgentState)

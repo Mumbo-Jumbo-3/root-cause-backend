@@ -1,4 +1,4 @@
-from health_agent.attribution import citation_weights
+from health_agent.attribution import citation_weights, cited_sources, inline_citations
 
 
 def cited(text, *indices):
@@ -24,6 +24,76 @@ def test_weight_is_split_between_distinct_eligible_documents_before_combining_by
     ]
     assert citation_weights([cited("archive", 0)], sources) == []
     assert citation_weights("no blocks", sources) == []
+
+
+def test_agents_get_each_claims_source_beside_it():
+    river = {"title": "Trusted X accounts — @river", "handle": "river",
+             "url": "https://x.com/river/status/1", "x_user_id": "11"}
+    guide = {"title": "Zinc — Grimhood", "handle": "grimhood"}
+    sources = [river, guide, {"title": "X post", "url": "https://x.com/i/status/2"}, guide]
+    link = "[@river](https://x.com/river/status/1)"
+    blocks = [
+        {"type": "text", "text": "Intro.\n- "},
+        cited("**Take zinc", 0, 0, 1, 3), {"type": "text", "text": ".** Then "},
+        cited("lower HMG-Co", 2), {"type": "text", "text": "A. "},
+        cited("Eat beef. ", 1), {"type": "text", "text": "Done."},
+    ]
+    assert inline_citations(blocks, sources) == (
+        f"Intro.\n- **Take zinc.** ({link}, Zinc — Grimhood) Then "
+        "lower HMG-CoA. ([X post](https://x.com/i/status/2)) "
+        "Eat beef. (Zinc — Grimhood) Done."
+    )
+    assert inline_citations("plain", sources) == "plain"
+    assert inline_citations([cited("bad index", 9)], sources) == "bad index"
+
+
+def test_consecutive_passages_share_a_citation_only_within_an_unbroken_run():
+    sources = [{"title": "A"}, {"title": "B"}, {"title": "A"}]
+
+    def plain(text):
+        return {"type": "text", "text": text}
+
+    def render(*blocks):
+        return inline_citations(list(blocks), sources)
+
+    # One citation closes the run, whichever excerpt of the work each sentence cites.
+    assert render(cited("One.", 0), plain(" "), cited("Two. ", 2), cited("Three.", 0)) == (
+        "One. Two. Three. (A)")
+    # The order the sources were cited in doesn't matter, but the set does.
+    assert render(cited("One. ", 0, 1), cited("Two.", 1, 0)) == "One. Two. (A, B)"
+    assert render(cited("One. ", 0), cited("Two.", 0, 1)) == "One. (A) Two. (A, B)"
+    assert render(cited("One. ", 0), cited("Two. ", 1), cited("Three.", 0)) == (
+        "One. (A) Two. (B) Three. (A)")
+    # Uncited words must not end up inside a cited run.
+    assert render(cited("One.", 0), plain(" My view. "), cited("Two.", 0)) == (
+        "One. (A) My view. Two. (A)")
+    # A word split between blocks isn't an uncited gap.
+    assert render(cited("One reductas", 0), plain("e. "), cited("Two.", 0)) == (
+        "One reductase. Two. (A)")
+    # A block ending on a hyphen inside that word must not move the citation back.
+    assert render(cited("lower HMG", 0), cited("-", 1), plain("CoA levels.")) == (
+        "lower HMG-CoA (A, B) levels.")
+    # Mid-sentence, the citation goes before the comma.
+    assert render(cited('Get "fat",', 0), plain(" which hurts.")) == 'Get "fat" (A), which hurts.'
+    assert render(cited("Eat beef", 0), plain(", then "), cited("rest.", 1)) == (
+        "Eat beef (A), then rest. (B)")
+    # Each bullet, paragraph and table cell keeps its own citation.
+    assert render(cited("- One.", 0), plain("\n- "), cited("Two.", 0)) == "- One. (A)\n- Two. (A)"
+    assert render(cited("One.", 0), cited("\n\nTwo.", 0)) == "One. (A)\n\nTwo. (A)"
+    assert render(plain("| "), cited("One", 0), plain(" | "), cited("Two", 0), plain(" |")) == (
+        "| One (A) | Two (A) |")
+
+
+def test_cited_sources_collect_distinct_quotes_per_work():
+    guide = {"title": "Zinc — Grimhood", "handle": "grimhood", "x_user_id": "17"}
+
+    def quoted(*pairs):
+        return {"type": "text", "text": "claim", "citations": [
+            {"document_index": index, "cited_text": quote} for index, quote in pairs]}
+
+    blocks = [quoted((0, "Eat beef. "), (1, "Skip oats.")), quoted((0, "Eat beef."), (0, ""))]
+    assert cited_sources(blocks, [guide, guide]) == [
+        {"title": "Zinc — Grimhood", "handle": "grimhood", "quotes": ["Eat beef.", "Skip oats."]}]
 
 
 def test_shares_conserve_odd_pools_use_remainders_and_break_ties_by_id():
