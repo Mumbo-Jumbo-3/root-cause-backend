@@ -1,9 +1,10 @@
 """Loaders for pre-defined featured queries and nutrient pages.
 
-Content is stored as `meta.json` + `response.md` per slug under
-`src/health_agent/content/{featured,nutrients}/{slug}/`. The frontend pulls
-these via the `/featured` and `/nutrients` endpoints so editing a response no
-longer requires a frontend redeploy.
+Content is stored per slug under `src/health_agent/content/{featured,nutrients}/{slug}/`
+as `meta.json` plus a body: `response.md` for nutrients, and for featured queries
+`answer.json`, a finished answer with its citations and research trace, written by
+`scripts/generate_featured.py`. The frontend pulls these via the `/featured` and
+`/nutrients` endpoints so changing them doesn't require a frontend redeploy.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Any
 from health_agent.nutrient_prompts import build_prompt
 
 CONTENT_ROOT = Path(__file__).parent / "content"
-_FEATURED_ROOT = CONTENT_ROOT / "featured"
+FEATURED_ROOT = CONTENT_ROOT / "featured"
 _NUTRIENTS_ROOT = CONTENT_ROOT / "nutrients"
 
 
@@ -57,11 +58,19 @@ def _list_metas(root: Path) -> list[dict[str, Any]]:
 
 
 def list_featured() -> list[dict[str, Any]]:
-    return _list_metas(_FEATURED_ROOT)
+    return _list_metas(FEATURED_ROOT)
 
 
 def get_featured(slug: str) -> dict[str, Any] | None:
-    return _load_full(_FEATURED_ROOT, slug)
+    """A featured query with its answer, shaped like a saved thread's AI message."""
+    meta = _load_meta(FEATURED_ROOT, slug)
+    if meta is None:
+        return None
+    answer = json.loads((FEATURED_ROOT / slug / "answer.json").read_text(encoding="utf-8"))
+    meta["answer"] = {"type": "ai", **answer}
+    # The frontend deployed before `answer` existed reads this; drop it once that's replaced.
+    meta["response_markdown"] = answer["content"]
+    return meta
 
 
 def list_nutrients() -> list[dict[str, Any]]:
