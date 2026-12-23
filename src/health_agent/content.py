@@ -68,8 +68,6 @@ def get_featured(slug: str) -> dict[str, Any] | None:
         return None
     answer = json.loads((FEATURED_ROOT / slug / "answer.json").read_text(encoding="utf-8"))
     meta["answer"] = {"type": "ai", **answer}
-    # The frontend deployed before `answer` existed reads this; drop it once that's replaced.
-    meta["response_markdown"] = answer["content"]
     return meta
 
 
