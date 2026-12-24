@@ -163,6 +163,11 @@ def test_curated_archive_authors_earn_through_their_x_accounts():
          for author in ("George Ferman", "Grimhood", "Dr. Ray Peat", "")],
         [],
     )
+    # The handle in the title tells Claude an archive author is the same person as their posts.
+    assert [d.document["title"] for d in docs] == [
+        "Guide — George Ferman (@Helios_Movement)", "Guide — Grimhood (@grimhood)",
+        "Guide — Dr. Ray Peat", "Guide",
+    ]
     assert citation_weights([cited("1234", 0, 1, 2, 3)], [d.source for d in docs]) == [
         {"x_user_id": "1479829901456908293", "handle": "Helios_Movement", "weight_chars": 2},
         {"x_user_id": "1706137237", "handle": "grimhood", "weight_chars": 2},

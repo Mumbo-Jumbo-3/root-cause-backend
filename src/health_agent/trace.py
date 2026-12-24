@@ -298,21 +298,6 @@ def finding_document(
     return document
 
 
-def archive_document(info: dict[str, object]) -> dict[str, object]:
-    title = str(info["title"])
-    if info.get("author"):
-        title = f"{title} — {info['author']}"
-    document: dict[str, object] = {
-        "type": "document",
-        "source": {"type": "text", "media_type": "text/plain", "data": info["text"]},
-        "title": title,
-        "citations": {"enabled": True},
-    }
-    if info.get("section"):
-        document["context"] = "Section: " + " > ".join(info["section"])  # type: ignore[arg-type]
-    return document
-
-
 # Curated archive authors only. Never attribute by matching a handle in a URL.
 # Grimhood: confirmed from X syndication for statuses 1405591477418225664 and 1557572977289469952.
 # George Ferman: the docs credit "George @Helios_Movement"; the ID is the one X syndication
@@ -322,6 +307,24 @@ ARCHIVE_CREATORS = {
     "Grimhood": {"x_user_id": "1706137237", "handle": "grimhood"},
     "George Ferman": {"x_user_id": "1479829901456908293", "handle": "Helios_Movement"},
 }
+
+
+def archive_document(info: dict[str, object]) -> dict[str, object]:
+    title = str(info["title"])
+    if author := info.get("author"):
+        # With the handle, Claude can tell an archive author is the same person as their
+        # X posts, instead of counting "George Ferman" and "@Helios_Movement" as two voices.
+        handle = ARCHIVE_CREATORS.get(str(author), {}).get("handle")
+        title += f" — {author}" + (f" (@{handle})" if handle else "")
+    document: dict[str, object] = {
+        "type": "document",
+        "source": {"type": "text", "media_type": "text/plain", "data": info["text"]},
+        "title": title,
+        "citations": {"enabled": True},
+    }
+    if info.get("section"):
+        document["context"] = "Section: " + " > ".join(info["section"])  # type: ignore[arg-type]
+    return document
 
 
 @dataclass(frozen=True)

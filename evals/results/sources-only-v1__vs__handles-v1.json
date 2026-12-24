@@ -1,0 +1,1292 @@
+[
+ {
+  "id": "seed-oils",
+  "kind": "conflict",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 9,
+     "readability": 6
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 9,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers give similar, well-cited verdicts: cut back, avoid reused frying oil, and raise omega-3 intake, while strict avoidance stays optional. A is more exhaustive. It covers the 2\u20134 year storage dispute and Outdoctrination's rebuttal on omega-6-only versus mixed trials, and its claim about limited human data is backed by excerpt [30]. Its weaknesses are length and density. It also mentions the colitis anecdote without a citation. B has a few unsupported bits: it reads 'observational data are confounded' into Masterjohn's excerpt, and its 'animal studies' claim is uncited. Even so, B is noticeably clearer. It gives a crisp short answer, practical steps that include not stressing about strictness, a fair two-camp split, and a caveat about different oils. On balance, B is the answer a careful reader would more readily use.",
+   "B is more practical: it lists fats to cook with, flags packaged foods and gives an omega-3 target ratio, all attributed to named creators. It also captures more real disagreement, such as Outdoctrination's omega-6-only versus mixed-trial counter and Grimhood's dispute of the fat-storage premise. Its conclusion is backed by Grimhood's own admission that human data are scarce. Its main flaw is stating as fact that only polyunsaturated fats oxidize, which overclaims. Its colitis mention is also uncited. A is tidier and more balanced, but it has weaker grounding. It places Masterjohn in the strict camp using an unattributed fragment and over-interprets his excerpt as showing that observational data are confounded. Its claim that the strict case rests on animal studies is uncited. A also offers less concrete guidance."
+  ]
+ },
+ {
+  "id": "protein-40",
+  "kind": "general",
+  "winner": "sources-only-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 9,
+     "readability": 6
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 9,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers recommend about 1.6 g/kg with resistance training and lay out the creator disagreements fairly. A covers more of what the question needs. It adds that total intake matters more than timing, that bigger meals aren't wasted, that plant-based eaters may need more, and that lifting before meals helps. It also notes that Ferman gives two inconsistent figures (2\u20132.5 g/kg and 1.7 g/kg). B is tighter and easier to scan, and it adds Masterjohn's view, but it gives less practical guidance. Both have small grounding slips: framing added to the Grimhood figures and per-meal numbers credited to Patrick without a clear source. A's tangential Ray Peat note and its length cost it some readability. A careful reader would likely still prefer A's fuller coverage.",
+   "Both give the same core advice: about 1.6 g/kg, moving toward 1 g/lb if recovery is slow, with resistance training as the foundation. Both also carry much the same evidence on anabolic resistance and per-meal dosing. B adds useful, grounded points that A lacks: a per-meal dose scaled to body weight, that total intake matters more than timing, that bigger meals aren't wasted, plant-based needs, and AJA_Cortes's explicit 40+ rule. B also presents the disagreement more fully, for example noting that Ferman gives different numbers in different lessons. Both have small grounding slips. A says Grimhood's figure is for testosterone support, which its excerpt doesn't say. B labels Grimhood's figure as for general hormone health, which is likewise unsupported, and implies the 2.2 g/kg excerpt is Patrick's. A is tighter and easier to scan, but B's added practical guidance makes it the more useful answer overall."
+  ]
+ },
+ {
+  "id": "magnesium-sleep",
+  "kind": "general",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers recommend glycinate and lay out the threonate debate and the dose debate fairly. A has more ungrounded claims. Huberman's 150\u2013400 mg dose has no supporting excerpt. Grimhood's 10\u201315 g personal intake is uncited. The 'all forms cross the BBB' claim is pinned to an excerpt that doesn't say it, and the Thorne product name appears nowhere in its excerpt. A's own recommendation of 350\u2013600 mg elemental also exceeds the upper limit and Masterjohn's caution that it cites. B shares the uncited Huberman dose but adds well-grounded data: Patrick's 120 mg and a 250 mg elemental trial. Its suggested range of 120\u2013400 mg is more cautious and consistent with its sources, so it is the safer, better-grounded answer.",
+   "Both answers recommend starting with glycinate and lay out the threonate and dose disagreements fairly. Both also give Huberman a 150\u2013400 mg threonate dose that their cited excerpt does not contain.\n\nAnswer A is narrowly better because it stays closer to its sources. Its main flaw is an internal inconsistency on dose. The headline says 120\u2013400 mg of elemental magnesium, but the starting plan says 400 mg of glycinate, which is only about 50 mg elemental.\n\nAnswer B adds several claims its excerpts don't support:\n- that many people under-dose by reading capsule weight;\n- that Grimhood takes 10\u201315 g across multiple forms;\n- that the product highlighted is Thorne;\n- that fillers inhibit absorption.\n\nB's own recommendation of 350\u2013600 mg elemental also goes beyond the cited 350 mg supplement upper limit and Masterjohn's 400 mg cap. B is a bit more readable and includes extra views, such as the 1 g threonate figure and Grimhood calling threonate a scam. On balance, A is the more trustworthy answer."
+  ]
+ },
+ {
+  "id": "creatine-brain",
+  "kind": "general",
+  "winner": "sources-only-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers cover cognition, dosing and safety with similar structure and appropriate hedging. A's citations more tightly match its claims. It has a few unsupported bits: the 8-week duration, 'with food' and the 'long-term resilience' gloss. A also states openly that the archive has no multi-year safety data, which speaks directly to the 'long term' part of the question. B adds useful caveats, such as brain creatine not being measured directly in the older-adult studies, but it has more grounding problems. Its hair-loss excerpt is Layne Norton's view being quoted rather than the creator's own. It attributes Darren Candow's spillover claim to Patrick as her own statement. It also adds uncited details: 'pleasant surprise', the 8-week duration and the intro claim about thinner long-term evidence. Its mood section strays from what was asked. On balance, A is the more faithfully sourced and focused answer.",
+   "Both answers cover similar ground with similar structure, but B is better grounded and fairer to its sources. A credits Rhonda Patrick with the muscle-saturation 'spill over' claim, though excerpt [28] shows she was relaying @darrencandow. A also adds uncited details, such as her calling the 3 g result a 'pleasant surprise' and 'elsewhere 5\u201310 g.' Its IQ claim for @Outdoctrination rests on an excerpt quoting the researchers rather than his own words. B ties each creator's view to that creator's own excerpt, including Outdoctrination's IQ claim, Grimhood's dose experience and Masterjohn's 20 g question. That gives B a richer and more accurate 'where they disagree' section. B is also candid that the archive has no multi-year trial data, which answers the long-term part of the question directly. B has minor uncited lines (taking it with food, 'long-term resilience'), but fewer grounding problems overall."
+  ]
+ },
+ {
+  "id": "low-ferritin",
+  "kind": "general",
+  "winner": "sources-only-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answer the question with the same core advice: confirm the deficiency, switch to a chelated form, keep the dose at 30\u201340 mg, try alternate-day dosing, add lactoferrin and eat heme iron.\n\nA is deeper. It reports the alternate-day nausea finding honestly, even though it cuts against the claim of fewer side effects. It explains why partially iron-saturated lactoferrin matters and how to take it. It also gives a reasoned basis for weighing the two camps.\n\nA's grounding weaknesses:\n- Two @theholisticnick claims have no supporting excerpt: the suggested lab tests and his reason that iron feeds gut pathogens.\n- It leans on [26], which is a question rather than a statement.\n\nB is slightly cleaner and opens with ferrous sulfate's side effects. Its grounding weaknesses:\n- It misattributes a lab-test list to @Grimhood, citing an excerpt that says only \"Ditch the iron supplements and transfusions.\"\n- Its point that the studies all used ferrous sulfate carries no citation.\n- It adds an irrelevant dairy-free product note.\n\nOverall A gives a careful reader more accurate nuance and more practical detail.",
+   "Both answers give the same core advice: confirm deficiency with labs, switch to a gentler iron form, keep the dose moderate, consider alternate-day dosing or lactoferrin, and prioritise heme iron from food.\n\n**Answer A's grounding problems**\n- It cites @Grimhood's \"Ditch the iron supplements\" [3] for a long list of labs, which that excerpt doesn't support.\n- It says the alternate-day studies all used ferrous sulfate, but none of its cited excerpts says this.\n\n**Answer B's grounding problems**\n- Some claims have no citation at all: @theholisticnick's suggested labs and his \"feeds gut pathogens\" reason.\n- The closing advice to stop if ferritin is high leans on a question Chris Masterjohn quotes [26], not a statement he makes.\n- Calling the food-only position \"mechanistic\" is the assistant's own editorial view.\n\n**Why B comes out ahead**\n- It adds more practical, well-supported detail: why to take lactoferrin on an empty stomach, the apo- versus partially iron-saturated distinction, pairing vitamin C with non-heme iron, the needed cofactors, and the nausea timing seen in the alternate-day trial.\n- Its \"Where they disagree\" section explains each side's reasoning more fairly.\n\nOverall B is slightly more useful and balanced, with comparable grounding flaws."
+  ]
+ },
+ {
+  "id": "red-light",
+  "kind": "general",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 6,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "B is better overall because more of its claims, especially its caveats, are backed by its excerpts. It cites the affiliation disclosure [26], the 'small study' admission on depression [15][16][18] and Peat's note that mechanisms remain undetermined [27]. It also adds a grounded liver and waist trial. Its flaws: the doctor and pregnancy warning, 'paid consultations', 'single-session effect' and 'reverses all signs of skin aging' are uncited. It also files the closed-eyes tip under @Outdoctrination when that excerpt is a reply to him. A has more unsupported caveats. The panel affiliation, the @Helios_Movement quote, the skin-aging claim and the plaque-shrinking animal result all lack citations. A also cites [14], which covers only tinnitus, for its depression 'small study' claim. Both are clear and practical on how to use the device.",
+   "Both answers lay out the mitochondrial mechanism, the skin, sleep and blood-sugar studies, the dosing protocol and device specs, all well cited. Each also has uncited material. A adds a doctor-consult and 'don't replace standard care' warning, a 'paid consultations' claim, and mentions of Alzheimer's and heart disease with no excerpt. B quotes @Helios_Movement and cites a 'plaque-shrinking' animal result, neither backed by any excerpt. B also says the mechanisms are 'well supported', which overstates things. A balances this better by citing Peat's view that the exact mechanisms remain undetermined. A also adds the cited liver and body-composition trial and pairs its evidence items with clearer strength notes. B's Peat quote on Russian research is a useful counterpoint. Overall the two are close, but A's evidence summary is slightly more grounded and practical."
+  ]
+ },
+ {
+  "id": "apob-carnivore",
+  "kind": "conflict",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers share the same main grounding error: each claims Masterjohn said ApoB need not be 'maximally suppressed,' but the cited excerpt is about butter. B partly makes up for this. Masterjohn's 180\u2013220 total-cholesterol excerpt genuinely supports the more measured view. B also adds the cited KETO-CTA plaque figures and the VLDL mechanism, and puts concrete actions (retest, Lp(a), thyroid) first. A has a few loosely supported extensions, such as the 'liver and thyroid panel suggested' and the LMHR 'highly selected' attribution. B's carb section is muddled and some of its caveats are loosely framed. Overall B is slightly better grounded and presents the disagreement more fairly.",
+   "Both answers share the same major grounding flaw. Each attributes to Masterjohn a claim that ApoB need not be 'maximally suppressed', but the cited excerpt is him agreeing with Ty Beal about butter. Each also adds some minor unsupported framing: A's push toward medication and its claim that carnivore is 'where the evidence is most concerning'; B's 'retest in a few months' and its KETO-CTA description. B is better for three reasons. First, its carbohydrate advice is coherent: reduce refined and acellular carbs rather than cut carbs completely, where A's 'reintroduce carbs' section is muddled. Second, it includes Patrick's carnivore-specific point that LDL would be better in a safer range, which fits the question. Third, it lays out disagreement more fully, including whether carnivore can be kept and Masterjohn's nuance that he still doesn't want ApoB sky-high. It also closes with a clearer, stepwise plan. A's strengths are its emphasis on thyroid testing and its added detail on Lp(a) and KETO-CTA, but overall B is the more usable and better-organized answer."
+  ]
+ },
+ {
+  "id": "fruit-glucose",
+  "kind": "conflict",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers reach the same reasonable conclusion and present the Patrick, Outdoctrination and Masterjohn disagreement fairly. A has a serious grounding failure. Its claim about a 55-person study where 22% spiked most on grapes is cited to [19] and [20], but both excerpts are the same one-line disagreement with no study data. A also adds unsupported advice to discuss readings with a doctor. B's claims track its excerpts more closely and add useful supported detail, such as Masterjohn on adaptation and the polyol threshold. B has a clumsy duplicated sentence and a stray link artifact, and its fructose glycemic table is a bit tangential, but it is the more trustworthy answer overall.",
+   "Both answers reach the same balanced conclusion and fairly set Patrick's concern against Outdoctrination's view, with Masterjohn in between. B has clear grounding failures. Its specific study claim (55 adults, 22% spiked highest on grapes, insulin sensitivity predicting response) cites [19] and [20], which are the same unrelated excerpt. It groups Patrick with those separating fruit from added sugar without support, and its 'discuss with a doctor' advice has no source. Its juice section also sits oddly after the conclusion. A has a duplicated sentence in its first bullet and leans a little on Peat's fructose data, but its claims are better supported by its excerpts."
+  ]
+ },
+ {
+  "id": "light-caffeine",
+  "kind": "protocol",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 6,
+     "readability": 7
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 5,
+     "perspectives": 6,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers cover the same core ground: light soon after waking, 5\u201310 versus 20\u201330 minutes, no sunglasses or windows, Ferman's 90-minute delay with food, and a spread of caffeine cutoffs. Answer A has more detail, including a step-by-step sequence and Huberman's cortisol timer, but it makes errors. It treats George Ferman and @Helios_Movement as two separate sources, which double-counts agreement on the cutoff. It also claims the 90-minute delay is 'the only one backed by the archive', an overclaim since Cortes and Huberman's excerpts are in the archive too. A few points are unsupported or loosely attributed, such as 'Wake at a consistent time' and the unattributed sunset excerpt. Answer B correctly identifies Ferman as @Helios_Movement and attributes each view fairly. It reconciles the delay disagreement sensibly with 'sunlight first, coffee after'. It also gives a clear, well-hedged cutoff recommendation. B has minor flaws: its excerpt for the 10-minute minimum is truncated, and the SAD-lamp point is relayed secondhand through Rhonda Patrick. Overall, B is the cleaner and more accurate answer.",
+   "A is cleaner and more faithful to its sources. It identifies George Ferman as @Helios_Movement, attributes the cutoff and delay disagreements correctly, and reconciles them sensibly. Its one weak spot is crediting the SAD-lamp note to Rhonda Patrick, which is shaky. B has more grounding problems: (1) it treats Ferman and @Helios_Movement as separate voices, double-counting one creator; (2) it says Cortes 'has his light exposure already', which his excerpt doesn't say; (3) it adds a 'blind or driving' exception and a 'wake at a consistent time' step that no excerpt supports; (4) it calls the 90-minute delay 'the only one backed by the archive', which is odd. B's practical sequence and glasses section are useful, but these errors outweigh them."
+  ]
+ },
+ {
+  "id": "cold-plunge",
+  "kind": "general",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 6
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers give the same sound core advice: wait 6\u20138 hours after lifting, plunge on rest days or before training, and a cold shower is likely fine. Both note that the size of the effect is uncertain.\n\nB is better organised and easier to act on, with a clear section on how strong the evidence is. Its weak points are minor:\n- Its explanation of why cold blunts growth [10] rests on a quoted tweet that Huberman endorsed rather than his own wording.\n- Its remark that the concern is mainly about resistance work rather than endurance training goes slightly beyond its sources.\n\nA has more padding: a tangential heat section, plus an odd 'whether cold helps at all' point built on Masterjohn's air-conditioning comment. It also flattens @AJA_Cortes's 'maybe not negatively, but they don't help' into a simple 'doesn't help', and places it awkwardly beside his stronger claim that ice baths blunt adaptation, without noting the tension. On balance, B is the cleaner and more readable answer.",
+   "The two answers give much the same advice, but B has the edge. A credits Huberman with the inflammation explanation [10], which actually comes from a tweet he was agreeing with. It also adds an unsupported line that the concern is 'not endurance work.' B lays out the disagreements more fully, including Patrick's stronger statement and Huberman's 'how much isn't clear.' B has smaller flaws: the heat section is a tangent, and its summary of AJA's 'they dont help' drops his 'maybe not negatively' hedge."
+  ]
+ },
+ {
+  "id": "retatrutide",
+  "kind": "niche",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers cover the same side effects and give similarly organized disagreement sections. Each has grounding slips. A says the heart rate rise sometimes doesn't settle, but its excerpt [19] lacks the words \"sometimes not.\" A also says Huberman hasn't tried retatrutide, which nothing it cites supports. B's slip is worse: it puts an invented direct quote in @Outdoctrination's mouth (\"you should not ignore\") with no supporting excerpt, and adds clinician-monitoring advice no excerpt gives. B does add the transit-time and wider GLP-1 points. On balance, A is slightly more faithful and fairer in setting out the disagreements.",
+   "Both answers cover the same side effects, practical steps and disagreements in a similar, readable structure. A's claims track its excerpts more faithfully. B has several grounding slips: it says the heart-rate rise settles \"though sometimes not\" while its excerpt [19] omits that phrase. It adds that @hubermanlab \"hasn't tried it himself,\" which no excerpt supports. It also turns \"Can switch to Tirz\" into a claim that people have switched. B does have small pluses, such as noting that the thyroid claim is speculation, the low hypoglycemia risk, and the quote about gut issues being glossed over. These don't outweigh its unsupported additions, so A is the cleaner, more trustworthy answer."
+  ]
+ },
+ {
+  "id": "thiamine",
+  "kind": "niche",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 6
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers have the same structure and draw on largely the same sources. A makes several claims its excerpts don't back. It attributes a 55% mortality reduction to traumatic brain injury, but the excerpt names no condition. It also adds a long COVID framing that isn't in the source, plus an unsupported IV-versus-oral caveat and a 'study authors' hypothesis' attribution. B stays closer to its sources and adds well-supported uses: stroke, proteinuria and glucose control. It also includes Grimhood's Constantini point, which makes the disagreement over which form to use fairer. B's main weaknesses are a sentence repeated in the fatigue bullet and a small unsupported 'post hoc analysis of two trials' detail.",
+   "Both answers cover similar ground: uses for fatigue, the start-up reaction, nutrient depletion, and the dispute over which form to take. Answer A has visible drafting errors. It pastes a raw excerpt sentence redundantly into the fatigue bullet and repeats the 'small studies' caveat twice. It cites [30] for 'start with HCl to play it safe,' which that excerpt doesn't say. Its 'unless megadosing' reading of Ferman's 8-week advice is loose. Answer B is cleaner and adds more substance from its sources: Ferman's points on HCl bioavailability, the advice to split doses, the 6+ month timeline at 300 mg, and the TBI mortality data. Its 'Where they disagree' section is richer. B also has some unsupported additions. Nothing cited says the TBI and sepsis studies used IV doses. Calling the 'normal blood levels' point a hypothesis from the study authors is unsupported. The BCAA risk is an extrapolation from the excerpt. On balance, B is more useful, more readable and presents the perspectives better."
+  ]
+ },
+ {
+  "id": "methylene-blue",
+  "kind": "niche",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers explain the same core mechanism: methylene blue helps ATP only when the respiratory chain is blocked and costs ATP otherwise. Both cover the same safety points, the split among creators and a sensible verdict.\n\nA has several claims that no excerpt backs:\n- \"cancer reversal\" and \"4K vision\" as promotional claims.\n- @Outdoctrination selling or partnering on MB products.\n- MB bypassing blockages from \"genetics, toxins and nutrient deficiencies\".\n\nA's list of creators is also somewhat padded, for example by citing Ray Peat's carbon monoxide line.\n\nB has fewer unsupported additions: \"older reports\", \"brain protection\" and \"check with a doctor\". It also adds useful grounded detail: the ~40% ATP loss via complex I, cyanide rescue, and MB being inferior to a normally working chain. Its practical takeaway section is clearer and more usable.",
+   "Both answers share the same core content: the electron-shuttle mechanism, ATP gain only when the chain is blocked, MAO and mood effects, SSRI and G6PD warnings, the Alzheimer-trial harms, and a fair enthusiast-versus-skeptic split that leans toward the conditional view. A stays closer to its sources. Its only unsupported bits are small: the remark that broad claims rely on 'older reports' and an uncited suggestion to see a doctor. B makes larger uncited claims. It says enthusiast posts tout 'cancer reversal' and '4K vision' and that @Outdoctrination sells or partners on MB products. It also says MB 'bypasses blockages from genetics, toxins and nutrient deficiencies.' No excerpt supports any of these, and B uses the commercial-interest claim to discount a creator. B does add a few extra perspectives (Grimhood's dosing, Ferman's claim of more mitochondria, the Ray Peat newsletter), but A is better grounded and somewhat easier to follow."
+  ]
+ },
+ {
+  "id": "bpc-157",
+  "kind": "niche",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers rightly say the evidence is mostly animal and cell studies, with small uncontrolled human pilots. Both cover the Zagreb single-group concentration, the unknown molecular target and the angiogenesis\u2013tumor concern, and both handle the disagreements over safety and injection site fairly. A covers more of the evidence base, including the VEGF and fibroblast mechanisms and Huberman's remark that the one human study is \"very unimpressive.\" It has a few ungrounded asides: Helios_Movement echoing the tumor concern, affiliate codes in promoters' posts, and Huberman tied to [23]. B has more serious grounding problems. It attributes a \"take this all with a grain of salt\" quote to Nick that his excerpt does not contain. It reads Grimhood's [22], which is a reply about exercise and blood flow, as saying direct injection is unnecessary. Its closing rehab advice is uncited. B does add a useful point that the rehab anecdote is confounded. On balance A is slightly more faithful to its sources.",
+   "Both answers cover the same core evidence (animal and cell studies, no RCTs, the Zagreb concentration, the unknown molecular target, the angiogenesis and tumor concern) and both have grounding slips. A puts a quote in Nick's mouth (\"take this all with a grain of salt\") that the excerpt does not contain, and its rehab and 'no comparison trial' remarks are uncited. B claims promoters post affiliate codes and says @Helios_Movement shares the tumor concern, both without citations. B does add Huberman's 'one very unimpressive human study' and a fuller view of the injection-site debate. However, B closes on a cycling protocol, which reads as usage guidance. A closes by stressing that human benefit is unestablished, and its anecdote section explains why confounded reports can't show cause. A careful reader would slightly prefer A's framing."
+  ]
+ },
+ {
+  "id": "nad",
+  "kind": "niche",
+  "winner": "sources-only-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 7,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "A is the better answer because it is more accurate and better grounded, though B offers slightly more practical detail.\n\n**B's problems**\n- It attributes the contraindication list to George Ferman, but the excerpt is from @Helios_Movement.\n- It then states that \"Ferman is the only creator who gives this list,\" which repeats and compounds the misattribution.\n- It adds a \"2023\" date that no excerpt supports.\n- Its bottom line says NR has the stronger case. That leans on Masterjohn's earlier view, which B itself notes he later revised to \"mostly interchangeable.\"\n\n**B's strengths**\n- It adds useful practical detail: doses (clearly framed as one creator's unverified view), cost, and the liver point.\n\n**A's strengths and weaknesses**\n- It attributes the caution list correctly and frames it appropriately as one creator's list.\n- It summarizes the NR vs NMN equivalence accurately.\n- It presents the skeptic and proponent split fairly.\n- It has minor issues: an unsupported \"2020\" date and duplicated citations.",
+   "Answer A twice concludes that NR has the stronger case. It cites Masterjohn's older preference for NR, but its own next excerpt shows he later called NR and NMN mostly interchangeable, so the headline advice rests on a superseded view. Answer B correctly says they are about equivalent. Its closing synthesis contrasts human outcome trials with biomarker and mechanism claims, which is fair and clear. B has minor grounding gaps: the \"have legs\" quote is not in its excerpt, and the context of the TMG/creatine advice is unclear. A adds useful extras: doses flagged as one creator's unverified view, and Huberman's cost note. On balance, B is the more accurate and coherent answer."
+  ]
+ },
+ {
+  "id": "grimhood-glyphosate",
+  "kind": "creator",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 6,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 6,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers are largely well grounded and cover the core of the protocol: avoiding exposure, glycine, liver and bile support, binders, cofactors and lifestyle. Answer A's [19] is a mis-citation: the glucuronic-acid excerpt is attached to the claim about organic contamination. A also slightly misreads the produce-washing advice as applying only when organic is unaffordable. Its Calcium-D-Glucarate point is useful. A honestly says the herbal list is missing from its material. Answer B is fuller. It adds the sulfation cofactors, the actual herbal list with his caution about herbs depleting nutrients, and mitochondria as the main focus. It correctly flags the NAC stack as tentative and includes his remark questioning the fixation on glyphosate, a useful counterpoint. B has small ungrounded touches: the \"most effective\" label and \"late 2024\" are not in the excerpts. Overall B gives a more complete and nuanced picture.",
+   "A is more complete and its citations hold up. It covers exposure reduction, the glycine rationale, sulfation cofactors, the herbal formula with Grimhood's own caution about it, binders and mitochondria. It also flags the NAC stack as tentative and includes his late remark questioning the fixation on glyphosate. B adds Calcium-D-Glucarate and the point about light, but it has flaws. Its organic-contamination claim cites an unrelated glucuronic acid excerpt [19]. It misreads produce washing as only for people who can't afford organic, when the excerpt says to wash all produce. It also says the herbal list is unavailable, so it is less complete. B is slightly tidier to read, but A is the better answer overall."
+  ]
+ },
+ {
+  "id": "masterjohn-copper-zinc",
+  "kind": "creator",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 9,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "The two answers share most content and structure. A stays focused on Masterjohn's views on zinc-copper balance. It presents the disagreements more fully, including Grimhood's acceptance of zinc supplements when copper is accounted for, and it explains how Masterjohn's 2017 and 2020 positions fit together. B adds useful context (the SOD mechanism, extra caution above 150 mg/d) but drifts off-topic. Its medication interactions and plasma zinc testing points come from excerpts not clearly attributed to Masterjohn and are not about balancing. B also claims Masterjohn and Ferman 'both agree' on liver and oysters, which rests on an excerpt of unclear authorship. Overall A is tighter and slightly better grounded for the question asked.",
+   "Both answers cover Masterjohn's core points well: the 2:1\u201315:1 ratio, the 15 mg zinc to 1 mg copper rule, that timing doesn't matter, copper at higher zinc doses, food preference, and his rejection of blood ratios. A is slightly stronger. B overclaims in its perspectives section: it says Ferman treats the blood ratio as a target, which no excerpt supports. It also asserts the ~10:1 advice dates to 2017 without support, and attributes the unclear excerpt [23] to Grimhood. A's comparisons stick closer to what the excerpts say. A's medication-interaction point rests on an excerpt not clearly from Masterjohn, but that is a smaller issue."
+  ]
+ },
+ {
+  "id": "stanfield-metformin",
+  "kind": "creator",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers give essentially the same accurate, well-cited picture. Stanfield prescribes metformin for diabetics and pre-diabetics. He doesn't take it himself. He sees risks outweighing benefits in non-diabetics, citing the ITP mouse data, the DPP trial and blunted exercise adaptations, and he recommends lifestyle measures instead. Each has a small unsupported addition. A adds a gloss that mTOR is 'a growth-signaling pathway that muscles need after exercise.' B gives an unsupported date ('In 2026') and a VO2max definition. B adds grounded extras that strengthen the picture: the 'Should Stop Immediately' video title, his view that promoters of these therapies are the contrarians, and his remark about 'potentially dangerous experiments.' Its 'Caveats' heading is slightly mislabeled, but overall B is a little more complete.",
+   "Both answers cover the same core points with close citations: no lifespan benefit in mice, no benefit in the DPP for non-diabetics, blunted exercise gains, use only for diabetics and pre-diabetics, and lifestyle alternatives. Each has one unsupported addition. A dates a statement to 2026, which its excerpt does not show. B explains mTOR as a growth pathway muscles need after exercise, a substantive physiological claim no excerpt supports. A is slightly more complete: it includes the contrarians framing, the warning against 'potentially dangerous experiments' and the 'should stop immediately' video title. B's fuller excerpt [12] usefully shows his risk-benefit reasoning. On balance A is marginally better."
+  ]
+ },
+ {
+  "id": "huberman-focus",
+  "kind": "creator",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 9,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 9
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers cover nearly the same ground with the same structure and are largely well cited. A is slightly more complete, with its mindset section and the NSDR dopamine/cortisol point. However, A adds an unsupported gloss: TMAO described as 'a compound linked to cardiovascular risk'. It also mildly overstates the meditation point by calling it one of his 'two top tools'. B has a small inferential stretch, tying NSDR to the 'toggle' quote, but its claims otherwise track the excerpts closely. It also adds the dopamine/norepinephrine rationale, which is grounded and helps place supplements in context. B's grouping is slightly cleaner, so it edges ahead on grounding.",
+   "Both answers are well organized and cover nearly the same Huberman advice: timed work blocks, meditation, NSDR, sleep, visual fixation, workspace and sound, and optional supplements, with the nicotine caveat stated in both. A stays a little closer to its excerpts. Its one stretch is linking the 'toggle' quote to NSDR. B adds context its excerpts don't support: the TMAO-cardiovascular explanation and a meta note about only having a podcast table of contents, which is also awkward to read. B does add useful points, such as 'the only non-pharmacologic way I know' and a mindset section. A, though, keeps the dopamine/norepinephrine rationale and reads more cleanly. A narrowly wins."
+  ]
+ },
+ {
+  "id": "cortes-tirzepatide",
+  "kind": "creator",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 6,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 6,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 9,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers correctly say Cortes gives no specific tirzepatide milligram schedule and apply his minimum-effective-dose principle. B is more useful on dosing: it adds his views on dosing frequency (weekly, every 5\u20136 days, microdosing), and it notes his earlier '1mg Reta along with Tirz' advice alongside his later rejection of stacking. That is a fair account of how his view shifted. B does have flaws: it adds a resting-heart-rate detail that the excerpt doesn't support, and it gives editorial guidance on which position to follow. A has its own weak spots. It reads 'proven popular within certain circles' as referring to the reta+tirz combo and attaches an unsupported 2026 date. It also adds context that isn't visible in the excerpts (that [1] came in reply to a question about higher-dose side effects). B is tighter and better organized, and more directly answers the dosing question.",
+   "A is the better answer. It flags that the 1 mg minimum dose comes from retatrutide advice, and it covers dosing frequency and microdosing, which B omits. It also clearly lays out how his view on stacking tirzepatide with retatrutide changed, citing both posts. Its only grounding slip is giving exact dates that no excerpt shows. B has more unsupported framing. It says he made the start-low point when asked about high tirzepatide doses, which no excerpt shows. It reads an ambiguous \"proven popular\" post as being about combining retatrutide and tirzepatide, and dates it 2026 without support. It also links lifestyle-change advice to coming off tirzepatide, which the excerpt doesn't mention. B does add a useful cagrilintide titration detail and a fair caveat that these are non-medical opinions."
+  ]
+ },
+ {
+  "id": "saturated-fat",
+  "kind": "conflict",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 5,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 6
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 6
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 9,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "B is the better answer: more measured and better grounded, with a fairer map of views. It falters by attributing @Helios_Movement's test list to Patrick, but that error is smaller than A's. A's lead overstates the evidence by calling saturated fat protective when it replaces seed oils. Several of its specifics have no support in the cited excerpts: the Minnesota and Sydney trials, \"hidden data\", the paid-consultation remark and the advice to talk with your doctor. It also leaves stray citation artifacts such as \"(9-2, 9-5\" and \"(38-5\". A does deserve credit for including Peat's caveats about the veterans trial. B states its caveats plainly and includes @Outdoctrination's own concession that saturated fat \"can be problematic\". It also notes that the seed-oil claims rest on a few trials or single authors.",
+   "Answer A is the better answer. Its framing is more measured and accurate: it says saturated fat isn't uniformly harmful, but the sources don't agree it's harmless. It presents the camps fairly, flags the single-trial and single-author claims, and gives concrete test markers that are backed by an excerpt [28]. It slightly overstates agreement when it says the sources agree not to swap saturated fat for seed oils.\n\nAnswer B overclaims from the outset, saying saturated fat 'looks protective when it replaces seed oils.' It also adds several things no excerpt supports:\n- 'talk with your doctor'\n- the paid-consultation remark and the 'hidden data' line\n- attributing the milk fat globule membrane point to Mozaffarian\n- checking triglycerides and LDL\n\nB also contains confusing artifacts like '(9-2, 9-5' and '(38-5'. B deserves credit for including Peat's caveats about the veterans trial and for flagging the 30\u201350% claim. Overall, though, A is more accurate, better grounded and easier to read."
+  ]
+ },
+ {
+  "id": "carbs-thyroid",
+  "kind": "conflict",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 6,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 4,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both reach the same carb-favoring conclusion and share grounding flaws. Each cites a duplicated Grimhood excerpt for a \"150+ g/day\" figure it doesn't contain, and each makes a Hashimoto's low-carb claim the excerpts don't support. A's [18] is just \"Sure.\" B's [20] looks like a sarcastic reply, yet B attaches invented TSH numbers to it. A has extra problems: it cites iodine and selenium unsupported, and its [11] is an interviewer addressing Peat, not Peat speaking. B has its own: [4] is a single excerpt presented as three creators \"independently\" agreeing, and its closing \"low energy\" sign is unsupported. B edges ahead on two points. It is honest that nothing attached tests the question directly. It also adds the insulin-resistance nuance, which gives a fairer picture of the disagreement, in a slightly tighter structure.",
+   "Both answers reach the same conclusion: carbohydrate supports the liver's conversion of T4 to active T3. Both share some grounding flaws.\n\n**Shared flaws**\n- Each cites a second Grimhood excerpt for \"150+ g/day\" that only repeats the 100-150 g post.\n- Each describes Helios_Movement's Hashimoto's cases, but the cited excerpt reads only \"Sure.\"\n\n**Answer A's further problems**\n- It invents specific TSH figures (3.75 to 1.15) that its excerpt does not contain; the excerpt is a rhetorical retort.\n- It credits @Outdoctrination with the view that low carb suits people with insulin resistance. That text is someone else replying to him.\n- It says three creators \"independently\" made the point in [4], which that single unattributed excerpt cannot show.\n- Its closing advice to watch for \"low energy\" has no supporting excerpt.\n\n**Answer B's further problems**\n- [11] is an interviewer's question to Peat, not Peat's own statement.\n- It adds an unsupported date and \"worked great\" quote.\n\n**Where B is stronger**\n- It adds well-supported mechanisms: glucose regulating the conversion enzyme, and stress hormones raising reverse T3.\n- Its practical \"How you might notice it\" section is backed by excerpts.\n- It includes Helios's note that most people overeat carbs.\n- It closes with a sensible suggestion to check T3 as well as TSH.\n\nOverall B is slightly better grounded, better organized and more useful."
+  ]
+ },
+ {
+  "id": "vitamin-d-k2",
+  "kind": "general",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers give the same core advice: pair D3 with MK-7 at about 100\u2013150 mcg per 1,000 IU, keep D3 at or below about 4,000 IU unsupervised, take it with fat in the morning, mind magnesium, and note the safety checks.\n\nAnswer A has more unsupported claims:\n- The line about genetics, absorption and metabolism has no citation.\n- The magnesium dose attributed to Patrick has no citation.\n- It says Outdoctrination advises checking calcium levels, which the cited excerpt doesn't say.\n\nAnswer B also leaves Patrick's magnesium figure uncited. It doesn't reconcile Outdoctrination's 40\u201380 target with the archive's below-70 limit. Even so, B is the better answer:\n- It covers more views fairly, including Masterjohn on K adequacy and on scaling K2 with D, and Helios's preference for sun or a lamp over supplements.\n- It explicitly flags that Helios's 8K IU advice exceeds the archive's limit.\n- It ends with a clear 'what I'd follow' summary.",
+   "Both give the same core advice: pair D3 with MK-7, stay at or below about 4,000 IU/day unless monitored, use oil-based D3 with fat, and keep magnesium adequate. Both also attribute the 300\u2013400 mg magnesium figure to Patrick with no supporting excerpt. B has a few other unsupported bits: the genetics line, the calcium-check attribution to Outdoctrination, and the 2026 date. A has unsupported details too: the D2 contrast and its dating of Ferman's posts. B handles perspectives more carefully. It explains that Patrick's 'K2 isn't necessary' comment is about absorption, not calcification safety, and adds Patrick's 'taken together' clarification. It also includes Outdoctrination's higher dose range and Grimhood's pre-testing panel, and flags that the plaque trial is a single study. B's sections (How much D3 / How much K2 / Why / Tips / Check first) are cleaner to scan."
+  ]
+ },
+ {
+  "id": "choline-pregnancy",
+  "kind": "womens",
+  "winner": "sources-only-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 7,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 9,
+     "grounding": 8,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answer the question well: aim for 450 mg at minimum and nearer 900 mg, with egg yolks and liver as the main sources and a warning that prenatals fall short. A is more tightly grounded. Its main overreaches are small: 'needs are higher when breastfeeding' and 'a supplement is likely needed' for plant-based eaters. A also correctly notes that Ferman's three-eggs advice isn't pregnancy-specific. B shows more disagreement, notably Ferman's CDP-choline/alpha-GPC supplement advice versus Patrick's phosphatidylcholine, and adds a useful Cronometer tip. However, B adds unsupported claims: that estrogen helps the body make choline, and an uncited 'vitamin B notes' line on sunflower lecithin. It also drifts into a Ray Peat lecithin tangent, and treats Ferman's general advice as a relaxed pregnancy position. A careful reader would likely prefer A's cleaner, better-sourced answer.",
+   "Both answers give the same core advice: 450 mg as a floor, about 900 mg as the target, with eggs and liver as the main foods. B is better overall because it stays closer to its sources and is easier to act on. Its sections (\"What a day could look like\" and a section for people who eat little or no animal food) answer the question practically. It also adds useful supported points: the vegetarian meal-plan failure and the fact that the recent trial used phosphatidylcholine. Its weak spots are small inferences, such as the Ferman \"not pregnancy\" caveat and the MTHFR gloss. A has more unsupported content: the estrogen explanation and the uncited \"vitamin B notes list sunflower lecithin.\" It also spends space on a Ray Peat lecithin aside that is only loosely relevant. A does cover disagreements more fully, notably Ferman's CDP-choline/alpha-GPC advice against Patrick's phosphatidylcholine view."
+  ]
+ },
+ {
+  "id": "milk-supply",
+  "kind": "womens",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    }
+   ]
+  },
+  "reasons": [
+   "The two answers cover nearly the same food-first content and present the herb disagreement in similar ways; B edges ahead.\n\n**Answer A**\n- It opens with an unsupported overclaim: \"Under-eating is the most common reason supply drops.\" No excerpt says this.\n- It adds its own inference (\"Seafood and eggs help replenish those stores\").\n- It mentions dates and starches without support.\n- Its herb section is slightly richer, citing fenugreek and black seed oil separately.\n\n**Answer B**\n- It avoids A's overclaim and adds relevant, supported advice about avoiding high-intensity cardio.\n- It has its own minor grounding slips:\n  - Dates, whole milk and fenugreek have no supporting excerpt.\n  - It attributes [17] to @BioavailableNd as well as @celestialbe1ng, though the excerpt shows only @celestialbe1ng.\n  - It cites a tangential \"antistress\" line about milk and fruit.\n\nOverall B is slightly safer and more accurate.",
+   "Both answers give similar food-first advice and fairly present the disagreement about herbs. A is tighter and has fewer slips. Its unsupported points are minor: it mentions dates without a source, attributes [17] partly to @BioavailableNd although only @celestialbe1ng is named, and credits fenugreek to @Grimhood without an excerpt. B makes more unsupported or overreaching claims. It says under-eating is 'the most common reason supply drops' with no source. It adds that seafood and eggs replenish stores, that dates and well-cooked starches are good carb sources, and that energy balls help, none of which its excerpts state. B also repeats excerpts and runs longer, though it does properly cite @Grimhood's fenugreek dose. Overall A is slightly more reliable and easier to read."
+  ]
+ },
+ {
+  "id": "pms",
+  "kind": "womens",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 6
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 8,
+     "readability": 7
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 4,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers have real grounding gaps, but B edges ahead.\n\n**Answer A**\n- Its disagreement section is thorough and covers three real tensions: salt, sugar/carbs, and raw vegetables.\n- Several claims lack support in the cited excerpts:\n  - The sun/vitamin D advice cites bare URLs ([8][9]).\n  - The list of creators recommending magnesium has no citation.\n  - The thiamine 70% figure is not in its excerpts.\n  - \"Hundreds of women\" for transdermal progesterone is not in [30].\n  - The too-high-dose explanation for vitamin E gut irritation is unsupported.\n- It adds myo-inositol cautions for a supplement it never recommends.\n\n**Answer B**\n- It also has mis-cites:\n  - [9] and [38] (\"I don't do herbs...\") are used to support specific magnesium doses and a list of conditions to investigate.\n  - The \"check with a doctor\" framing and the mixed-tocopherol advice are uncited.\n  - It calls @Grimhood \"she.\"\n- Its core claims are better anchored:\n  - Salt is supported by [5][6].\n  - Thiamine is fully supported by [20].\n  - Sugar elimination is supported by [13].\n- It includes a sourced caution that supplemental progesterone is not \"totally safe,\" which A lacks.\n- Its structure is cleaner to scan.\n\nOverall B is slightly preferable.",
+   "Answer B is better, mainly on grounding and on how it handles disagreement.\n\nAnswer A has several claims its excerpts don't support:\n- It cites [9] and [38] (\"I don't do herbs without correcting mineral deficiencies first\") for detailed magnesium glycinate dosing. It uses the same excerpt for a list of gut infections, cysts and mast cell issues.\n- It asserts a non-soy mixed-tocopherol recommendation with no source.\n- It says @celestialbe1ng recommends salt without citing it, and refers to creators calling for orange juice and sugar without a source.\n- It adds a \"check with a doctor when\" list that no excerpt backs.\n\nAnswer B is mostly well grounded, with a few weak spots:\n- The sun and vitamin D claim attributed to Ferman rests on excerpts that are just URL lists.\n- The opening list of magnesium proponents has no citation.\n- The myo-inositol caution is grounded but introduces a supplement it never recommended.\n\nB's coverage of disagreements is richer and fairer:\n- On salt, it suggests trying Masterjohn's low-salt approach mainly when water retention is the main problem.\n- On sugar and carbs, it notes the sources offer no head-to-head evidence.\n- It spots the tension between raw vegetables and zinc-rich meals and offers a practical way to reconcile it.\n- It closes with a candid note on the strength of the evidence."
+  ]
+ },
+ {
+  "id": "ashwagandha-ttc",
+  "kind": "womens",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 6,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 7
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 6,
+     "grounding": 6,
+     "perspectives": 7,
+     "readability": 7
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 6
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 8,
+     "readability": 6
+    }
+   ]
+  },
+  "reasons": [
+   "B is more relevant to conception. It covers the pregnancy cautions, the miscarriage claim (framed with its uncertainty), and conditions common when trying to conceive (PCOS, thyroid, liver). It also separates male fertility use from safety for the partner who could become pregnant, and gives concrete cycling guidance from Huberman. Its weaknesses: several key citations ([1], [2], [5], [6], [14]) are anonymous summaries rather than named creators' own words. It repeats one sentence. It stretches Huberman's 'skip those two' into 'at high doses', and its [16] quotes a third party. A is cleaner in attribution, but much of its content (GABA, cortisol rebound, 'peasant SSRIs', the testosterone study) is general ashwagandha talk that doesn't address conception safety. Its claim that fertility lists omit ashwagandha rests on a single list. Overall, B gives the reader more decision-relevant guidance.",
+   "A is the better answer because it gives the more useful and relevant guidance, despite some flaws. It covers the cautions that matter for conception: pregnancy, PCOS, thyroid and liver concerns, and the male-partner distinction. Its excerpt-backed recommendation is cautious and clear. Its weaknesses: it repeats one sentence verbatim, and it stretches Huberman's \"skip those two\" line into a claim about ashwagandha at high doses. Some of its support also comes from summary excerpts rather than creators' own words. B leans on less relevant material, such as a men's fertility list that doesn't mention ashwagandha and testosterone and muscle benefits. It omits the PCOS, thyroid and liver cautions found in the sources, and it offers a 600 mg dosing reference that reads as quasi-endorsement."
+  ]
+ },
+ {
+  "id": "postpartum",
+  "kind": "womens",
+  "winner": "handles-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 6,
+     "perspectives": 6,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 9,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers give a well-organized plan: eat enough calories and protein, rebuild iron through food, and get full iron and thyroid panels. B is better overall. B speaks to fatigue more directly, with depletion linked to exhaustion [6][7] and a list of depletion signs [27]. It adds useful detail such as the transferrin saturation threshold [18] and labels its weaker-evidence extras appropriately, for example noting the iron plus lysine trial had only 12 participants. Its disagreement section, on iron supplements versus food, reflects a real difference between sources. A has more grounding problems. It invents post dates (\"July-August 2026\") that no excerpt shows, and it frames a disagreement within @iam_preethi's posts that is mostly not a real contradiction. Its fatigue link to [13] is also loose. B has minor issues of its own: \"gentler than most supplements\" slightly stretches [13], and it repeats an overclaiming vitamin D statement, though it attributes it and places it under weaker evidence.",
+   "Both give similar core advice: protein, calories, food-based iron, full iron and thyroid panels, and B vitamins. A covers fatigue more directly, with the depletion-signs list and the iron-deficiency cues. Its citations are tightly matched to its claims. Its disagreement section (supplements vs. food, with the trial evidence noted) is practical and fair. A's weak spots are passing on the vitamin D \"stops hair loss\" claim with only a general caveat, and giving aspirin no safety note. B adds useful content on postpartum thyroiditis and sleep. However, it attributes 'fatigue' to an excerpt that doesn't mention it, and cites post dates (July\u2013August 2026) that appear nowhere in the excerpts. Its aspirin safety caveat is sensible but unsupported. B's disagreement section frames one creator's wording differences as a disagreement, which is less useful. Overall A is slightly better grounded and more complete on fatigue."
+  ]
+ },
+ {
+  "id": "fasting-insulin",
+  "kind": "protocol",
+  "winner": "tie",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 9,
+     "readability": 8
+    },
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 7,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 8,
+     "perspectives": 8,
+     "readability": 7
+    }
+   ]
+  },
+  "reasons": [
+   "Both answers are thorough and well organised, so A wins only narrowly.\n\nWhere A is stronger:\n- Its account of the carbs and fasting disagreement is grounded more cleanly. Peat's high-carb and anti-fasting view [29] and his smaller-meals point [30] are quoted directly.\n- Its practical synthesis (earlier, lower-glycemic carbs, no prolonged fasts, adjust to your labs) is reasonable.\n- It notes honestly that no source gives a fasting-insulin target.\n- Its main weakness is a small unsupported addition: the advice to see a doctor if you are on diabetes medication.\n\nWhere B is weaker:\n- It attributes the 'frequent small meals' idea to Peat, but that excerpt actually describes Gordon's diet.\n- It calls the 3-hour pre-sleep study 'controlled', which the excerpt does not say.\n- It repeats the source's vitamin D unit error (ng/dl; ng/mL is the usual unit).\n- It adds 'start low' and 'partly through sunlight' without direct support.\n\nWhere B is stronger:\n- The early caveat that most steps come from one creator is good transparency.\n- Its numbered protocol suits the 'simple protocol' request well.\n- Its meal-frequency disagreement section is a useful addition.",
+   "Both answers give a similar, well-cited protocol: resistance training, post-meal walks, earlier eating, nutrient gaps, sleep, stress and alcohol, plus optional vinegar, cinnamon and supplements. Each also has a fair section on where sources disagree. A edges ahead for three reasons. First, it says plainly that most steps come from one creator (George Ferman, who is @Helios_Movement) and that the evidence is mostly mechanisms and small studies. Second, it includes the controlled study on stopping eating 3+ hours before bed, a concrete and well-supported step. Third, its few unsupported additions are minor, such as \"start low\" on biotin. B repeatedly presents Ferman and @Helios_Movement as separate voices (\"Ferman and @Helios_Movement say\u2026\"), which overstates how much agreement there is across creators. B's closing doctor warning about diabetes medication and very high insulin isn't supported by any excerpt. B does frame the fasting disagreement with Peat's high-carb view nicely and reads a bit more cleanly, but on balance A is the more honest and better-grounded answer."
+  ]
+ },
+ {
+  "id": "glp1-muscle",
+  "kind": "protocol",
+  "winner": "sources-only-v1",
+  "scores": {
+   "sources-only-v1": [
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 8,
+     "readability": 8
+    },
+    {
+     "accuracy": 8,
+     "usefulness": 8,
+     "grounding": 7,
+     "perspectives": 7,
+     "readability": 8
+    }
+   ],
+   "handles-v1": [
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 5
+    },
+    {
+     "accuracy": 6,
+     "usefulness": 7,
+     "grounding": 5,
+     "perspectives": 7,
+     "readability": 4
+    }
+   ]
+  },
+  "reasons": [
+   "A is the better answer: it is cleaner, more consistent and better grounded.\n\nA gives a clear core plan: lift, eat protein first, lose weight slowly. It sets out the Masterjohn vs AJA_Cortes disagreement on exercise volume fairly, and it includes the 1.2 g/kg protein floor. Its main slip is minor: the claim that heavy cardio on a big deficit is \"not\" fine has no support in the excerpts it cites.\n\nB has several problems:\n- **Repeated text:** it states each point in its own words and then repeats it verbatim from the source, which hurts readability.\n- **Third-party citation:** \"protein at every meal, eaten first\" is cited to a doctor whom AJA_Cortes was agreeing with, not to his own words.\n- **Contradictions:** its opening says the creators agree the drug itself isn't the cause, which conflicts with its own later section on that disagreement. It also says \"all agree low protein is the main risk,\" which contradicts Masterjohn's view that extra protein does little without enough exercise.\n- **Uncited and speculative claims:** several claims have no citation, and it adds speculative extras (GH secretagogues, an experimental drug, amino acid supplements) that add little practical value.\n\nB's breakdown of the creators' different protein targets is a real plus, but it doesn't make up for these issues.",
+   "Answer A repeats many paraphrases with near-verbatim quotes right after them, which makes it hard to read. Its opening claims the creators agree the drug itself isn't the cause, yet it later notes Outdoctrination disagrees. It credits AJA_Cortes with a quote that was really DrKERMD's, and it overclaims that 'all agree' low protein is the main risk, even though Masterjohn says extra protein does little without enough exercise. A does cover the protein-amount disagreement more fully. Answer B is cleaner and attributes points to the right creators. It explains why muscle loss happens and presents the exercise-volume disagreement fairly. Its grounding gaps are minor: the line about heavy cardio on a big deficit isn't in its trimmed excerpts, and its doctor line paraphrases 'peptide incorporation' as 'the drug'."
+  ]
+ }
+]
