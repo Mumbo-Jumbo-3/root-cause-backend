@@ -795,12 +795,9 @@ Decide:
                 **_complete_phase(
                     "rag_enrich",
                     {"status": status, "docs": len(docs), "queries": len(candidate_queries)},
-                    docs_detail(
-                        docs,
-                        queries=candidate_queries,
-                        # rag_base ran a superstep earlier, so its event already carries these.
-                        sent_ids={doc_id(doc) for doc in state.get("base_rag_docs") or []},
-                    ),
+                    # rag_base runs in this same superstep, so its docs aren't known yet:
+                    # carry every doc's text and leave dedup to rag_merge.
+                    docs_detail(docs, queries=candidate_queries),
                 ),
                 "enrich_rag_docs": docs,
                 "enrich_rag_status": status,
