@@ -253,7 +253,7 @@ def _judge_models():
 def _present(row: dict) -> str:
     """The answer with [n] markers where the app shows citation chips, then the excerpts."""
     answer, cites = row["answer"], row["citations"]
-    excerpts = "\n".join(f"[{n}] {c['quote'][:300]}" for n, c in enumerate(cites, 1)) or "(none)"
+    excerpts = "\n".join(f"[{n}] {c['quote']}" for n, c in enumerate(cites, 1)) or "(none)"
     # Insert from the end so earlier offsets stay valid. Older runs saved no offsets.
     for n, c in reversed(list(enumerate(cites, 1))):
         if "offset" in c:
