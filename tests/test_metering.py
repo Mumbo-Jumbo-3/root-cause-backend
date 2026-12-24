@@ -29,10 +29,6 @@ def run_turn(monkeypatch):
     clear_embedding_cache()
 
     def response(self, request):
-        if request.url.host == "cdn.syndication.twimg.com":
-            return httpx.Response(200, json={
-                "text": "source", "user": {"screen_name": "author", "id_str": "10"},
-            })
         if request.url.host == "data-hub.test":
             assert request.url.path == "/v1/search"
             return httpx.Response(200, json={
@@ -92,7 +88,7 @@ def run_turn(monkeypatch):
 
     def rerank(self, query, **kwargs):
         return SimpleNamespace(
-            total_tokens=10 if query == "source" else 20,
+            total_tokens=20,
             results=[SimpleNamespace(index=0, relevance_score=0.9)],
         )
 
@@ -155,31 +151,16 @@ def test_xai_missing_usage_still_counts_executed_search(run_turn, monkeypatch):
 def test_voyage_embeddings_and_reranks_are_metered_across_branches(run_turn):
     state = run_turn()
     assert state["trusted_search_findings"][0]["posts"][0]["x_user_id"] == "10"
+    # Broader X search posts are never fetched, so they can't earn a creator share.
+    assert "posts" not in state["unrestricted_search_findings"][0]
     assert sorted(
         (r["node"], r["model"], r["usage"]["total_tokens"])
         for r in state["usage_records"] if r["provider"] == "voyage"
     ) == [
         ("classify_womens_health", "voyage-4-large", 7),
         ("trusted_search", "rerank-2.5", 20),
-        ("unrestricted_grok_search", "rerank-2.5", 10),
         ("womens_health_search", "rerank-2.5", 20),
     ]
-
-
-def test_matching_calls_already_sent_are_counted_even_if_the_post_budget_expires(run_turn, monkeypatch):
-    import time
-
-    def slow_rerank(*args, **kwargs):
-        time.sleep(0.3)
-        return SimpleNamespace(total_tokens=17, results=[])
-
-    monkeypatch.setattr(voyageai.Client, "rerank", slow_rerank)
-    monkeypatch.setattr("health_agent.x_posts.POSTS_BUDGET_S", 0.2)
-    rows = [
-        r for r in run_turn()["usage_records"]
-        if r["provider"] == "voyage" and r["model"] == "rerank-2.5"
-    ]
-    assert [row["usage"]["total_tokens"] for row in rows] == [17, 17, 17]
 
 
 def test_full_run_meters_each_query_reranking_and_judgment(

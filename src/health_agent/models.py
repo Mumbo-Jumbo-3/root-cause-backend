@@ -93,10 +93,7 @@ def get_claude_reply_model(settings: Settings, model: str) -> ChatAnthropic:
 
 
 @lru_cache(maxsize=2)
-def voyage_client(api_key: str, *, post_matching: bool = False) -> voyageai.Client:
-    # Keep in-flight matching calls bounded when the post budget expires.
-    if post_matching:
-        return voyageai.Client(api_key=api_key, timeout=5, max_retries=1)
+def voyage_client(api_key: str) -> voyageai.Client:
     # Reuse clients across calls. Each client caches its own tokenizer, so building one per call leaks memory.
     # Retries ride out a transient 429 or 5xx, which would otherwise fail a whole deploy's ingest.
     return voyageai.Client(api_key=api_key, max_retries=3)

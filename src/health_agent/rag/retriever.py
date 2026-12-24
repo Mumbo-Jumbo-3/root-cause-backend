@@ -540,28 +540,20 @@ def pack_diverse_documents(
 
 
 def rerank_documents(
-    query: str, docs: list[Document], settings: Settings, *, post_matching: bool = False
+    query: str, docs: list[Document], settings: Settings
 ) -> list[Document]:
     if not docs:
         return docs
 
-    candidates = (
-        docs
-        if post_matching
-        else docs[: max(settings.reranker_max_candidates, settings.reranker_top_k)]
-    )
-    use_packing = not post_matching and settings.reranker_max_per_source > 0
+    candidates = docs[: max(settings.reranker_max_candidates, settings.reranker_top_k)]
+    use_packing = settings.reranker_max_per_source > 0
     rerank_top_k = (
         min(len(candidates), settings.reranker_top_k * 2)
         if use_packing
         else settings.reranker_top_k
     )
 
-    client = (
-        voyage_client(settings.voyage_api_key, post_matching=True)
-        if post_matching else voyage_client(settings.voyage_api_key)
-    )
-    result = client.rerank(
+    result = voyage_client(settings.voyage_api_key).rerank(
         query=query,
         documents=[doc.page_content for doc in candidates],
         model=settings.reranker_model,

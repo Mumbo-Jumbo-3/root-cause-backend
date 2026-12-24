@@ -9,8 +9,9 @@ PYTHONPATH to run it:
     PYTHONPATH=/path/to/old/checkout/src uv run --env-file .env \\
         python evals/trusted_x_eval.py run --label grok
 
-    # If X's syndication API refuses this network (403), set DATA_HUB_DATABASE_URL so both
-    # builds read cited posts' text from Data Hub instead.
+    # Builds that fetch cited posts from X's syndication API (before broad-X fetching was
+    # removed) may get a 403 on this network: set DATA_HUB_DATABASE_URL so they read the
+    # posts' text from Data Hub instead.
 
     # Blind pairwise judgement, each pair judged in both orders; writes <a>__vs__<b>.json.
     uv run --env-file .env python evals/trusted_x_eval.py judge grok data-hub
@@ -130,12 +131,15 @@ def _posts_from_data_hub(database_url: str) -> None:
     """Serve X post text from Data Hub's copy instead of X's syndication API.
 
     Syndication refuses some networks (403 for every post), which silently strips post text
-    from every Grok-cited finding. Both builds read posts through `x_posts.fetch_posts`, so
-    patching it gives them the same, complete post text.
+    from every Grok-cited finding. Older builds read posts through `x_posts.fetch_posts`, so
+    patching it gives them the same, complete post text. Current builds never fetch posts.
     """
     import psycopg
 
-    from health_agent import x_posts
+    try:
+        from health_agent import x_posts
+    except ImportError:  # Removed once broad-X posts stopped being fetched.
+        return
 
     def fetch_posts(urls: list[str]) -> list:
         ids = {x_posts.tweet_status_id(url): url for url in urls}

@@ -106,9 +106,6 @@ def finding_items(findings: list[dict[str, object]], prefix: str) -> list[dict[s
             item["score"] = round(float(finding["score"]), 4)
         if isinstance(finding.get("published_at"), str) and finding["published_at"]:
             item["published_at"] = finding["published_at"]
-        if finding.get("matched"):
-            # Linked by text similarity (x_posts), not cited by Grok itself.
-            item["matched"] = True
         items.append(item)
     return items
 
@@ -360,8 +357,8 @@ def synthesis_documents(archive: list[Document], channels: list[tuple]) -> list[
                         seen.add(status_id)
                     source = {k: post[k] for k in ("handle", "url", "x_user_id") if post.get(k)}
                 elif item["source_urls"]:
-                    # The post couldn't be fetched, but Grok named it: keep the link.
-                    # No x_user_id, so an unverified post never earns a creator share.
+                    # Broader X search posts are never fetched, only linked as Grok cited
+                    # them. No x_user_id, so they never earn a creator share.
                     url = str(item["source_urls"][0])  # type: ignore[index]
                     source = {"url": url}
                     if handle := tweet_handle(url):

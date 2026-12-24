@@ -126,12 +126,9 @@ def _make_tracked_json_model(payload):
 
 
 @pytest.fixture(autouse=True)
-def _no_x_fetches():
-    """Keep graph unit tests off the network (X syndication & Voyage pre-warm)."""
-    with (
-        patch("health_agent.x_posts.fetch_posts", return_value=[]),
-        patch("health_agent.graph.embed_queries_cached", return_value=[]),
-    ):
+def _no_voyage_prewarm():
+    """Keep graph unit tests off the network (Voyage pre-warm)."""
+    with patch("health_agent.graph.embed_queries_cached", return_value=[]):
         yield
 
 

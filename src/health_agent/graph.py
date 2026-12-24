@@ -41,7 +41,6 @@ from health_agent.trace import (
     post_urls,
     synthesis_documents,
 )
-from health_agent.x_posts import attach_posts
 
 
 logger = logging.getLogger(__name__)
@@ -731,7 +730,6 @@ Decide:
             cited_urls = grok_cited_urls(raw)
             findings = filter_uncited_urls(findings, cited_urls)
             posts = post_urls(cited_urls)
-            findings = attach_posts(findings, posts, settings)
             cleaned_response = _format_findings(findings)
             status = _findings_status(findings)
             return {
