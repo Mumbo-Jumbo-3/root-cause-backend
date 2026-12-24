@@ -476,8 +476,10 @@ Write for a smart non-expert who wants to know what to do.
 
 Ground specific claims, including the opening answer, in the attached documents so they
 carry citations. Do not write your own reference numbers, footnotes, or sources list.
-Cite only a passage that itself states the claim. Build the core advice from the archive
-wherever it covers the question, then add trusted accounts, then broader X. Mention gaps in the evidence only when they limit the answer.
+Cite only a passage that itself states the claim. Add nothing from your own knowledge, safety
+warnings included, and don't point out safety questions the documents leave open. Build the
+core advice from the archive wherever it covers the question, then add trusted accounts, then
+broader X. Mention gaps in the evidence only when they limit the answer.
 
 Disclaimers are provided elsewhere. Do not mention filenames or internal implementation details."""
 

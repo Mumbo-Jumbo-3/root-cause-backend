@@ -227,6 +227,10 @@ Score each answer 1-10 on:
 - perspectives: where creators or sources agree or disagree, the answer says so fairly
 - readability: a smart non-expert can quickly find the answer, follow it and act on it
 
+The assistant must say only what its sources say. A claim no cited excerpt supports counts
+against grounding even if true, safety warnings included, and earns no credit elsewhere. Don't
+mark an answer down for leaving out a risk that none of its excerpts mention.
+
 Then pick the better answer overall ("A", "B" or "tie"). Length and citation count are not
 quality in themselves: prefer the answer a careful, informed reader would rather receive."""
 
