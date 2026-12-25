@@ -178,6 +178,12 @@ Known gaps: about 2 of the 25 approvals found across 432 real replies looked dou
 
 The wins are within chance (sign test p = 0.40), so read this as fixing the wording without a measurable change in quality. "Vague phrases" is a regex count, and one of the 8 is a false match. `names-v1` lost four of the five named-creator questions and tied the other; two fresh runs of those five on both builds split 3 wins, 4 losses and 3 ties, so that didn't repeat. Two questions were rerun because Data Hub timed out with 12 questions running at once.
 
+### Source titles for the judge
+
+**Titled excerpts (2026-12-25).** The judge used to see each cited excerpt as a bare quote, so an answer that named the right creator could look like it was crediting an unnamed passage, and lose grounding points for it. Runs now save the source title the API returns for each citation (`answer_sources`), and the judge sees `[n] Title: "quote"`. Every result above was saved without titles. Their judgings still stand, but their grounding scores can't be compared with judgings of titled runs, and `judge` refuses to pair a titled run with an untitled one.
+
+`titles-v1` is the titled baseline for later runs: `cd8a216`, the same agent as `27a6e7d`. It has 29 of the 30 questions, because `glp1-muscle` failed when the API credit ran out. It averages 26 seconds and $0.10 a question, with 21.6 X citations crediting 4.7 creators and none off a creator's own words. All 803 of its citations carry a title.
+
 ## Running locally
 
 Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Postgres with the `pgvector` extension.
