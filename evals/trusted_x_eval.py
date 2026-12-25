@@ -103,11 +103,18 @@ def run_one(graph, item: dict) -> dict:
         *(state.get("trusted_search_findings") or []),
         *(state.get("womens_health_search_findings") or []),
     ]
+    # The source title the app shows beside each citation, so the judge can check attribution.
+    titles = {q: s["title"] for s in state.get("answer_sources") or [] for q in s["quotes"]}
     return {
         **item,
         "answer": answer.content if isinstance(answer.content, str) else str(answer.content),
         "citations": [
-            {"evidence_id": c["evidence_id"], "quote": c["quote"], "offset": c["offset"]}
+            {
+                "evidence_id": c["evidence_id"],
+                "source": titles.get(c["quote"].strip()),
+                "quote": c["quote"],
+                "offset": c["offset"],
+            }
             for c in citations
         ],
         "creator_weights": state.get("creator_weights") or [],
@@ -261,7 +268,11 @@ def _judge_models():
 def _present(row: dict) -> str:
     """The answer with [n] markers where the app shows citation chips, then the excerpts."""
     answer, cites = row["answer"], row["citations"]
-    excerpts = "\n".join(f"[{n}] {c['quote']}" for n, c in enumerate(cites, 1)) or "(none)"
+    # Older runs saved no source titles.
+    excerpts = "\n".join(
+        f"[{n}] " + (f"({c['source']}) " if c.get("source") else "") + c["quote"]
+        for n, c in enumerate(cites, 1)
+    ) or "(none)"
     # Insert from the end so earlier offsets stay valid. Older runs saved no offsets.
     for n, c in reversed(list(enumerate(cites, 1))):
         if "offset" in c:
