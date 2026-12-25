@@ -190,6 +190,26 @@ def test_rerank_caps_candidates_and_packs_by_source_diversity():
     assert [d.page_content for d in reranked] == ["a1", "b1", "c1"]
 
 
+def test_rerank_scores_chunks_under_their_title_and_author():
+    settings = Settings(reranker_max_per_source=0)
+    labeled = Document(
+        page_content="Magnesium calms the nerves.",
+        metadata={"source": "grimhood_minerals.md", "title": "Minerals", "author": "Grimhood"},
+    )
+    unlabeled = _doc("Zinc supports immunity.", "zinc.md")
+    with patch("health_agent.rag.retriever.voyage_client") as voyage_client:
+        rerank = voyage_client.return_value.rerank
+        rerank.return_value.results = []
+        retriever.rerank_documents("What does Grimhood say?", [labeled, unlabeled], settings)
+
+    assert rerank.call_args.kwargs["documents"] == [
+        "Minerals — Grimhood\n\nMagnesium calms the nerves.",
+        "Zinc supports immunity.",
+    ]
+    # The label is only for scoring: synthesis still quotes the bare chunk.
+    assert labeled.page_content == "Magnesium calms the nerves."
+
+
 def test_legacy_batches_multi_query_embeddings_and_passes_vectors():
     settings = Settings(
         retrieval_strategy="legacy",

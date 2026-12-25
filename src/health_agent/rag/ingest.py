@@ -15,6 +15,7 @@ from health_agent.config import Settings
 from health_agent.db import AgentResource, AgentResourceChunk, get_session_factory
 from health_agent.db.models import EMBEDDING_DIMENSIONS
 from health_agent.models import voyage_client
+from health_agent.rag.retriever import labeled_text
 from health_agent.rag.resources import (
     database_resource_manifest,
     hash_text,
@@ -183,9 +184,10 @@ def ingest_resources(settings: Settings, force: bool = False) -> IngestStats:
     chunks_by_record = [
         chunk_document(record.raw_content, record.source_name, settings) for record in changed
     ]
+    # Vectors embed the labeled text; rows keep the bare chunk, which synthesis quotes.
     vectors = iter(
         _embed_texts(
-            [chunk.page_content for chunks in chunks_by_record for chunk in chunks], settings
+            [labeled_text(chunk) for chunks in chunks_by_record for chunk in chunks], settings
         )
     )
 

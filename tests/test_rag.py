@@ -10,6 +10,7 @@ from health_agent.db.models import AgentResourceChunk
 from health_agent.content import nutrient_resources
 from health_agent.rag.ingest import _embed_texts, chunk_document, ingest_resources
 from health_agent.rag.resources import (
+    INGEST_VERSION,
     expected_index_manifest,
     filesystem_resource_manifest,
     hash_text,
@@ -181,7 +182,7 @@ def test_pipeline_change_marks_index_stale(tmp_resources, test_settings: Setting
 
     with patch("health_agent.rag.resources.database_resource_manifest", return_value=stored):
         assert needs_reindex(rechunked) is True
-    with patch("health_agent.rag.resources.INGEST_VERSION", 2):
+    with patch("health_agent.rag.resources.INGEST_VERSION", INGEST_VERSION + 1):
         assert expected_index_manifest(test_settings) != stored
 
 
@@ -238,6 +239,8 @@ def test_resource_chunk_model_includes_generated_search_vector():
 
     assert search_vector.computed is not None
     assert "to_tsvector" in str(search_vector.computed.sqltext)
+    # Most archive text never names its author, so the author is indexed with the title.
+    assert "coalesce(author, '')), 'A')" in str(search_vector.computed.sqltext)
 
 
 def test_search_vector_migration_adds_gin_index():

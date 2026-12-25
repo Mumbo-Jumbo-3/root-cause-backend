@@ -106,6 +106,62 @@ DEFAULT_RAG_EVAL_CASES: tuple[RagEvalCase, ...] = (
             "calcium phosphate osteoporosis",
         ),
     ),
+    # Named-author questions on topics another author also covers. None of the expected
+    # files names its author, so only the indexed author can tell them apart.
+    RagEvalCase(
+        question="What does George Ferman say about light and the circadian rhythm?",
+        expected_sources=("ferman_system_1.md",),
+        refined_queries=(
+            "George Ferman light circadian rhythm",
+            "morning sunlight circadian clock",
+            "artificial light melatonin",
+        ),
+    ),
+    RagEvalCase(
+        question="What does George Ferman say about EMF exposure?",
+        expected_sources=("ferman_system_2.md",),
+        refined_queries=(
+            "George Ferman EMF exposure",
+            "non-native electromagnetic fields health",
+            "wifi phone radiation mitochondria",
+        ),
+    ),
+    RagEvalCase(
+        question="What does Grimhood recommend for sun tolerance?",
+        expected_sources=("grimhood_sun.md",),
+        refined_queries=(
+            "Grimhood sun tolerance",
+            "sunburn sun exposure diet",
+            "skin UV tolerance nutrients",
+        ),
+    ),
+    RagEvalCase(
+        question="What does Grimhood recommend for getting rid of excess iron?",
+        expected_sources=("grimhood_iron_detox.md",),
+        refined_queries=(
+            "Grimhood iron detox",
+            "excess iron removal",
+            "iron overload ferritin",
+        ),
+    ),
+    RagEvalCase(
+        question="What does Grimhood say about sucrose?",
+        expected_sources=("grimhood_sucrose.md",),
+        refined_queries=(
+            "Grimhood sucrose",
+            "sugar fructose glucose metabolism",
+            "table sugar health effects",
+        ),
+    ),
+    RagEvalCase(
+        question="What does Ray Peat say about the dangers of iron?",
+        expected_sources=("peat_iron.md",),
+        refined_queries=(
+            "Ray Peat iron dangers",
+            "iron toxicity oxidation",
+            "iron fortification aging",
+        ),
+    ),
 )
 
 

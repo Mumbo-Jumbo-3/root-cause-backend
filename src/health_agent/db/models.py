@@ -75,7 +75,7 @@ class AgentResourceChunk(Base):
     search_vector: Mapped[str] = mapped_column(
         TSVECTOR,
         Computed(
-            "setweight(to_tsvector('english', coalesce(title, '')), 'A') || "
+            "setweight(to_tsvector('english', coalesce(title, '') || ' ' || coalesce(author, '')), 'A') || "
             "setweight(to_tsvector('english', coalesce(header_path, '')), 'B') || "
             "setweight(to_tsvector('english', coalesce(content, '')), 'C')",
             persisted=True,

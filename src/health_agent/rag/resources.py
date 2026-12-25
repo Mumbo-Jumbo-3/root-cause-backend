@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 from health_agent.config import Settings
 from health_agent.db import AgentResource, get_session_factory
 
-# Bump when chunking or title/author extraction changes, so the next ingest re-embeds everything.
-INGEST_VERSION = 1
+# Bump when chunking, title/author extraction or the embedded text changes, so the next
+# ingest re-embeds everything. v2: vectors embed each chunk under its title and author.
+INGEST_VERSION = 2
 
 
 def resource_files(resource_path: Path) -> list[Path]:

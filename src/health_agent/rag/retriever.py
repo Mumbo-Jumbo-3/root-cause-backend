@@ -94,6 +94,16 @@ def chunk_to_document(chunk: AgentResourceChunk) -> Document:
     return _chunk_to_document(chunk)
 
 
+def labeled_text(doc: Document) -> str:
+    """What embedding and reranking score: the chunk under its work and author.
+
+    Most archive text never names its author, so without the label a question like
+    "What does Grimhood say about magnesium?" can't favor Grimhood's work.
+    """
+    label = " — ".join(part for part in (doc.metadata.get("title"), doc.metadata.get("author")) if part)
+    return f"{label}\n\n{doc.page_content}" if label else doc.page_content
+
+
 def _content_id(doc: Document) -> str:
     source = doc.metadata.get("source_path") or doc.metadata.get("source") or ""
     return f"{source}:{doc.page_content}"
@@ -555,7 +565,7 @@ def rerank_documents(
 
     result = voyage_client(settings.voyage_api_key).rerank(
         query=query,
-        documents=[doc.page_content for doc in candidates],
+        documents=[labeled_text(doc) for doc in candidates],
         model=settings.reranker_model,
         top_k=rerank_top_k,
     )

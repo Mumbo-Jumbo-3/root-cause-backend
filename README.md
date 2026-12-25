@@ -67,7 +67,7 @@ Each node reports `started` / `completed` phase events, so the UI can show progr
 
 ## Evaluation
 
-[`rag/evaluation.py`](src/health_agent/rag/evaluation.py) scores retrieval against 8 hand-written questions, each with the archive sources that should come back. It compares the two retrieval strategies: `legacy` (top-k vector search plus keyword search; the production default) and `hybrid_v2` (a deeper vector candidate pool plus keyword search). Modes:
+[`rag/evaluation.py`](src/health_agent/rag/evaluation.py) scores retrieval against 14 hand-written questions, each with the archive sources that should come back. It compares the two retrieval strategies: `legacy` (top-k vector search plus keyword search; the production default) and `hybrid_v2` (a deeper vector candidate pool plus keyword search). Modes:
 
 - `retrieval`: only the base retrieval for the original question, up to 80 chunks
 - `production-context`: the full production path (base plus enriched queries, RRF, rerank), at most 12 chunks
@@ -82,7 +82,7 @@ Each node reports `started` / `completed` phase events, so the UI can show progr
 | `production-packed` | `legacy` | 8/8 | 0.70 | 0.72 | 0.77 | 5.5 s |
 | `production-packed` | `hybrid_v2` | 8/8 | 0.70 | 0.72 | 0.65 | 3.6 s |
 
-*Hits:* an expected source appears anywhere in the context. *MRR:* reciprocal rank of the first chunk from an expected source. *Source MRR:* the same, counting each source once. *Coverage:* the share of expected sources that appear. Run on 2026-10-23 against the production index. Latency includes Voyage API calls and network round trips to the database.
+*Hits:* an expected source appears anywhere in the context. *MRR:* reciprocal rank of the first chunk from an expected source. *Source MRR:* the same, counting each source once. *Coverage:* the share of expected sources that appear. Run on 2026-10-23 against the production index, on the original 8 questions. Latency includes Voyage API calls and network round trips to the database.
 
 What the numbers say:
 
@@ -90,6 +90,17 @@ What the numbers say:
 - **It also demotes the best match.** MRR drops from 0.84 to 0.64: in 3 of 8 questions, the expected source that base retrieval ranked first lands at rank 2–4. Eight questions with source-level labels can't tell whether that's the reranker's fault or the labels are too narrow, which is what the oracle eval below is for.
 - **Source-diversity packing helps both benchmarks when tuned to 5 chunks per source.** On a 2026-12-17 sweep over the production index, `legacy` with `reranker_max_per_source = 5` lifted 8-case coverage (0.77 → 0.83) and 12-case draft oracle sufficiency (0.50 → 0.58) with lower noise (0.40 → 0.39), whereas capping at 3 hurt single-essay claim completeness (0.50 → 0.42). Production uses `reranker_max_per_source = 5`.
 - **`hybrid_v2` wins on raw retrieval** (coverage 0.92 vs 0.73), **but loses after reranking** — dropping 12-case draft oracle sufficiency from 0.50 to 0.25 because removing MMR lets one long essay crowd top RRF slots — so `legacy` remains the default.
+
+**Named archive authors (2026-12-24).** Most archive files never name their author (none of George Ferman's 18, 30 of Grimhood's 37, 48 of Ray Peat's 241), so a question naming one couldn't favor their work. Each chunk is now embedded and reranked under "Title — Author", and the author is indexed with the title for full-text search; the stored chunk text is unchanged. Six named-author questions were added, each on a topic another author also covers, bringing the set to 14. Run with `legacy` on a branch of the production index:
+
+| Questions | Mode | MRR before → after | Coverage before → after |
+| --------- | ---- | -----------------: | ----------------------: |
+| Original 8 | `retrieval` | 0.84 → 0.92 | 0.73 → 0.79 |
+| Original 8 | `production-context` | 0.64 → 0.75 | 0.83 → 0.81 |
+| Named-author 6 | `retrieval` | 0.36 → 0.92 | 0.83 → 1.00 |
+| Named-author 6 | `production-context` | 0.71 → 1.00 | 0.83 → 1.00 |
+
+"What does Ray Peat say about the dangers of iron?" went from no expected source at all to rank 1. The reranker change alone (old index) gave most of the original-question gain; the new keyword index and embeddings took the named-author questions to rank 1. The one coverage loss is a swap at the cutoff: with titles visible, the reranker prefers Peat's osteoporosis essays over "Calcium and Disease: Hypertension, organ calcification, & shock" for the calcium, skin and osteoporosis question.
 
 ```bash
 uv run health-agent eval-rag --strategy both --mode production-context
@@ -232,7 +243,7 @@ Neon supplies two connection strings. `DATABASE_URL` is the pooled one (host con
 
 Secrets are marked `sync: false` in the Blueprint, so Render asks for them when the Blueprint is first applied and never reads them from the repo. Change them later in the service's Environment tab.
 
-Ingest makes the index match `resources/` exactly: new and edited files are embedded, and files that aren't on disk are removed from the index. It embeds only what changed, so most deploys make no Voyage calls. A resource counts as changed when its text changes, or when anything that shapes its chunks changes: `EMBEDDING_MODEL`, `CHUNK_SIZE`, `CHUNK_OVERLAP`, or `INGEST_VERSION` in [`rag/resources.py`](src/health_agent/rag/resources.py). Bump `INGEST_VERSION` whenever you change how documents are chunked or titled, and the next deploy re-embeds everything (about 16k chunks in 126 Voyage requests).
+Ingest makes the index match `resources/` exactly: new and edited files are embedded, and files that aren't on disk are removed from the index. It embeds only what changed, so most deploys make no Voyage calls. A resource counts as changed when its text changes, or when anything that shapes its chunks changes: `EMBEDDING_MODEL`, `CHUNK_SIZE`, `CHUNK_OVERLAP`, or `INGEST_VERSION` in [`rag/resources.py`](src/health_agent/rag/resources.py). Bump `INGEST_VERSION` whenever you change how documents are chunked or titled or what text gets embedded, and the next deploy re-embeds everything (about 16k chunks in 126 Voyage requests).
 
 All embedding happens before the write transaction opens, so a failed ingest fails the deploy and leaves the index as it was. Ingest refuses to run when `resources/` is missing or empty rather than empty the index, and it takes a Postgres advisory lock, so a manual run can't collide with a deploy. `resources/nutrients/` is generated: after editing a nutrient page, run `health-agent sync-nutrient-resources` and commit the result (a test fails until you do).
 
