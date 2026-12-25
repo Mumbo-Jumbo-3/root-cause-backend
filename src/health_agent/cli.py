@@ -63,25 +63,7 @@ def eval_rag(
     mode: str = typer.Option(
         "retrieval",
         "--mode",
-        help=(
-            "Eval mode: retrieval, production-context, production-packed, "
-            "or oracle-context."
-        ),
-    ),
-    cases_path: Path = typer.Option(
-        Path("evals/rag_context_cases.json"),
-        "--cases",
-        help="Oracle-context case fixture path.",
-    ),
-    oracle_path: Path = typer.Option(
-        Path("evals/rag_context_oracle.json"),
-        "--oracle",
-        help="Oracle-context label fixture path.",
-    ),
-    include_unreviewed: bool = typer.Option(
-        False,
-        "--include-unreviewed",
-        help="Allow draft oracle labels in oracle-context scoring.",
+        help="Eval mode: retrieval, production-context, or production-packed.",
     ),
     json_output: bool = typer.Option(
         False,
@@ -103,63 +85,18 @@ def eval_rag(
     else:
         raise typer.BadParameter("Strategy must be one of: legacy, hybrid_v2, both.")
 
-    if mode not in {
-        "retrieval",
-        "production-context",
-        "production-packed",
-        "oracle-context",
-    }:
+    if mode not in {"retrieval", "production-context", "production-packed"}:
         raise typer.BadParameter(
-            "Mode must be one of: retrieval, production-context, production-packed, "
-            "oracle-context."
+            "Mode must be one of: retrieval, production-context, production-packed."
         )
 
-    if mode == "oracle-context":
-        from health_agent.rag.oracle_eval import evaluate_oracle_context_strategies
-
-        results = evaluate_oracle_context_strategies(
-            settings,
-            strategies,
-            cases_path=cases_path,
-            oracle_path=oracle_path,
-            include_unreviewed=include_unreviewed,
-        )
-    else:
-        results = evaluate_rag_strategies(settings, strategies, mode=mode)
+    results = evaluate_rag_strategies(settings, strategies, mode=mode)
     if json_output:
         print(json.dumps(results, indent=2))
         return
 
     for result in results:
         summary = result["summary"]
-        if result["mode"] == "oracle-context":
-            print(
-                f"{result['strategy']} ({result['mode']}): "
-                f"sufficient_context_rate={summary['sufficient_context_rate']:.2f} "
-                f"claim_coverage={summary['mean_required_claim_coverage']:.2f} "
-                f"first_support_mrr={summary['mean_first_support_mrr']:.2f} "
-                f"gold_recall={summary['mean_gold_context_recall']:.2f} "
-                f"noise={summary['mean_context_noise_rate']:.2f} "
-                f"mean_latency_ms={summary['mean_latency_ms']:.1f}"
-            )
-            for case in result["cases"]:
-                if not case["evaluable"]:
-                    print(f"  skipped question={case['question']}")
-                    continue
-                top_sources = ", ".join(case["top_sources"])
-                supporting_sources = ", ".join(case["supporting_sources"]) or "-"
-                sufficient = "yes" if case["sufficient_context"] else "no"
-                print(
-                    f"  sufficient={sufficient} "
-                    f"claims={case['supported_claims']}/{case['required_claims']} "
-                    f"coverage={case['required_claim_coverage']:.2f} "
-                    f"noise={case['context_noise_rate']:.2f} "
-                    f"question={case['question']}"
-                )
-                print(f"    supporting_sources={supporting_sources}")
-                print(f"    top_sources={top_sources}")
-            continue
-
         print(
             f"{result['strategy']} ({result['mode']}): "
             f"hit_rate={summary['hit_rate']:.2f} "
@@ -186,63 +123,57 @@ def eval_rag(
             print(f"    top_sources={top_sources}")
 
 
-@app.command("build-rag-oracle")
-def build_rag_oracle(
+@app.command("eval-data-hub")
+def eval_data_hub(
     cases_path: Path = typer.Option(
-        Path("evals/rag_context_cases.json"),
+        Path("evals/data_hub_cases.json"),
         "--cases",
-        help="RAG context eval case fixture path.",
+        help="Data Hub retrieval eval cases.",
     ),
-    output_path: Path = typer.Option(
-        Path("evals/rag_context_oracle.json"),
-        "--output",
-        help="Oracle label output path.",
-    ),
-    case_id: list[str] | None = typer.Option(
-        None,
-        "--case-id",
-        help="Limit oracle generation to specific case ids. Can be passed multiple times.",
-    ),
-    max_candidates: int = typer.Option(
-        80,
-        "--max-candidates",
-        help="Maximum broad candidate chunks to send to the oracle judge per case.",
-    ),
-    refresh_reviewed: bool = typer.Option(
+    json_output: bool = typer.Option(
         False,
-        "--refresh-reviewed",
-        help="Regenerate cases that already contain reviewed oracle labels.",
+        "--json",
+        help="Emit raw JSON instead of a human-readable summary.",
     ),
 ):
-    """Build draft claim-level RAG context oracle labels."""
-    from health_agent.rag.oracle_eval import (
-        build_rag_context_oracle,
-        load_context_eval_cases,
-        write_context_oracle,
-    )
+    """Evaluate trusted-X retrieval (Data Hub search + Voyage rerank) against fixed cases."""
+    from health_agent.rag.data_hub_eval import evaluate_data_hub, load_cases
 
     settings = get_settings()
-    if not settings.database_url.strip():
-        raise typer.BadParameter("DATABASE_URL must be set before building the oracle.")
+    if not (settings.data_hub_url.strip() and settings.data_hub_api_key.strip()):
+        raise typer.BadParameter("DATA_HUB_URL and DATA_HUB_API_KEY must be set.")
+    if not settings.voyage_api_key.strip():
+        raise typer.BadParameter("VOYAGE_API_KEY must be set.")
 
-    cases = load_context_eval_cases(cases_path)
-    oracle = build_rag_context_oracle(
-        settings,
-        cases=cases,
-        cases_path=cases_path,
-        existing_oracle_path=output_path,
-        case_ids=case_id,
-        max_candidates=max_candidates,
-        preserve_reviewed=not refresh_reviewed,
-    )
-    write_context_oracle(oracle, output_path)
-    claim_count = sum(len(case.claims) for case in oracle.cases)
+    result = evaluate_data_hub(settings, load_cases(cases_path))
+    if json_output:
+        print(json.dumps(result, indent=2))
+        return
+
+    summary = result["summary"]
     print(
-        "Oracle draft written: "
-        f"{output_path} "
-        f"({len(oracle.cases)} cases, {claim_count} claims). "
-        "Review labels and set reviewed=true before using default scoring."
+        f"data-hub: {summary['cases'] - summary['errors']}/{summary['cases']} ran "
+        f"hit_rate={summary['hit_rate']:.2f} "
+        f"mrr={summary['mrr']:.2f} "
+        f"handle_coverage={summary['expected_handle_coverage']:.2f} "
+        f"posts={summary['mean_posts']:.1f} "
+        f"creators={summary['mean_creators']:.1f} "
+        f"top_creator_share={summary['mean_top_creator_share']:.2f} "
+        f"duplicates={summary['duplicate_posts']} "
+        f"latency_ms(mean/p90)={summary['mean_latency_ms']:.0f}/{summary['p90_latency_ms']:.0f}"
     )
+    for case in result["cases"]:
+        if "error" in case:
+            print(f"  ERROR {case['id']}: {case['error'][:200]}")
+            continue
+        rank = case["rank"] if case["rank"] is not None else "-"
+        found = ", ".join(case["expected_handles_found"]) or "-"
+        print(
+            f"  rank={rank} coverage={case['expected_handle_coverage']:.2f} "
+            f"posts={case['posts']} creators={case['creators']} "
+            f"latency_ms={case['latency_ms']:.0f} id={case['id']}"
+        )
+        print(f"    expected_found={found}  top_handles={', '.join(case['top_handles']) or '-'}")
 
 
 @app.command("reconcile-payouts")

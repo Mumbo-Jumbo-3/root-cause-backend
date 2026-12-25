@@ -1,0 +1,17 @@
+[
+  {"id": "zinc-cold", "kind": "general", "question": "Do zinc lozenges shorten a cold, and how much zinc is too much?"},
+  {"id": "omega3-dose", "kind": "general", "question": "How much omega-3 from fish oil should I take, and does the form matter?"},
+  {"id": "eggs-cholesterol", "kind": "conflict", "question": "Are eggs bad for cholesterol, and how many a day is fine?"},
+  {"id": "raw-milk", "kind": "conflict", "question": "Is raw milk healthier than pasteurized, or is it too risky?"},
+  {"id": "tongkat-ali", "kind": "niche", "question": "Does tongkat ali raise testosterone, and should I cycle it?"},
+  {"id": "taurine-longevity", "kind": "niche", "question": "Should I supplement taurine for longevity?"},
+  {"id": "patrick-sauna", "kind": "creator", "question": "What does Rhonda Patrick say about sauna use for longevity?"},
+  {"id": "cortes-trt-fertility", "kind": "creator", "question": "What does AJA Cortes say about TRT and fertility?"},
+  {"id": "pcos-inositol", "kind": "womens", "question": "Does inositol help with PCOS, and which form or ratio should I take?"},
+  {"id": "iron-pregnancy", "kind": "womens", "question": "How do I keep my iron up during pregnancy without getting constipated?"},
+  {"id": "perimenopause-sleep", "kind": "womens", "question": "What helps with sleep problems and night sweats in perimenopause?"},
+  {"id": "jet-lag-east", "kind": "protocol", "question": "Give me a protocol to beat jet lag when flying east."},
+  {"id": "blood-pressure", "kind": "protocol", "question": "What's a simple daily routine to lower my blood pressure without medication?"},
+  {"id": "babesiosis", "kind": "fallback", "question": "How is babesiosis treated, and what helps recovery alongside the medication?"},
+  {"id": "ciguatera", "kind": "fallback", "question": "What should I do if I think I have ciguatera poisoning from reef fish?"}
+]

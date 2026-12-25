@@ -210,6 +210,19 @@ def format_posts_for_judge(findings: list[dict[str, object]]) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
+def search_inputs(question: str, search_queries: list[str]) -> tuple[list[str], list[str]]:
+    """The texts to embed (question first, deduplicated, at most 8) and the keyword queries."""
+    embed_texts: list[str] = []
+    seen: set[str] = set()
+    for text in (question, *search_queries):
+        cleaned = text.strip()
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            embed_texts.append(cleaned)
+    keyword_queries = [q.strip() for q in search_queries if q.strip()] or [question.strip()]
+    return embed_texts[:8], keyword_queries
+
+
 def search_trusted_posts(
     question: str,
     *,
@@ -222,16 +235,8 @@ def search_trusted_posts(
 ) -> list[dict[str, object]]:
     """End-to-end Data Hub search + Voyage rerank returning trace/synthesis-ready findings."""
     scoped_handles = _normalize_handles(target_handles, allowed_handles)
-    embed_texts: list[str] = []
-    seen: set[str] = set()
-    for text in (question, *search_queries):
-        cleaned = text.strip()
-        if cleaned and cleaned.lower() not in seen:
-            seen.add(cleaned.lower())
-            embed_texts.append(cleaned)
-
-    embeddings = embed_queries_cached(embed_texts[:8], settings) if embed_texts else []
-    keyword_queries = [q.strip() for q in search_queries if q.strip()] or [question.strip()]
+    embed_texts, keyword_queries = search_inputs(question, search_queries)
+    embeddings = embed_queries_cached(embed_texts, settings) if embed_texts else []
 
     hits = fetch_candidates(
         question,

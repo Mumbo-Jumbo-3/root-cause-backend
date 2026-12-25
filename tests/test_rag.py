@@ -12,8 +12,6 @@ from health_agent.rag.ingest import _embed_texts, chunk_document, ingest_resourc
 from health_agent.rag.resources import (
     INGEST_VERSION,
     expected_index_manifest,
-    filesystem_resource_manifest,
-    hash_text,
     needs_reindex,
     resource_files,
 )
@@ -184,14 +182,6 @@ def test_pipeline_change_marks_index_stale(tmp_resources, test_settings: Setting
         assert needs_reindex(rechunked) is True
     with patch("health_agent.rag.resources.INGEST_VERSION", INGEST_VERSION + 1):
         assert expected_index_manifest(test_settings) != stored
-
-
-def test_oracle_corpus_manifest_hashes_content_only(tmp_resources, test_settings: Settings):
-    """The oracle's corpus hash moves only when a resource's text does."""
-    nutrition = (tmp_resources / "nutrition.md").read_text(encoding="utf-8")
-
-    assert filesystem_resource_manifest(tmp_resources)["nutrition.md"] == hash_text(nutrition)
-    assert expected_index_manifest(test_settings)["nutrition.md"] != hash_text(nutrition)
 
 
 def test_ingest_refuses_to_empty_the_index(tmp_path: Path, test_settings: Settings):

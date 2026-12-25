@@ -13,7 +13,7 @@ from health_agent.rag.retriever import (
 )
 
 
-EvalMode = Literal["retrieval", "production-context", "production-packed", "oracle-context"]
+EvalMode = Literal["retrieval", "production-context", "production-packed"]
 RetrieveFunc = Callable[[list[str], Settings], list[Document]]
 RerankFunc = Callable[[str, list[Document], Settings], list[Document]]
 
@@ -395,10 +395,6 @@ def evaluate_rag_strategy(
             pack_context=True,
             cases=cases,
         )
-    if mode == "oracle-context":
-        from health_agent.rag.oracle_eval import evaluate_oracle_context_strategy
-
-        return evaluate_oracle_context_strategy(settings, strategy)
     raise ValueError(f"Unsupported eval mode: {mode}")
 
 

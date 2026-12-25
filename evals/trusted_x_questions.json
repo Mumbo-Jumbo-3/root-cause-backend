@@ -28,5 +28,10 @@
   {"id": "ashwagandha-ttc", "kind": "womens", "question": "Is it safe to take ashwagandha while trying to conceive?"},
   {"id": "postpartum", "kind": "womens", "question": "What helps with postpartum hair loss and fatigue?"},
   {"id": "fasting-insulin", "kind": "protocol", "question": "Give me a simple protocol to lower my fasting insulin."},
-  {"id": "glp1-muscle", "kind": "protocol", "question": "How do I avoid losing muscle while on a GLP-1 medication?"}
+  {"id": "glp1-muscle", "kind": "protocol", "question": "How do I avoid losing muscle while on a GLP-1 medication?"},
+  {"id": "fiddlehead-ferns", "kind": "fallback", "question": "Are fiddlehead ferns safe to eat, and how should I cook them?"},
+  {"id": "cassava-cyanide", "kind": "fallback", "question": "How should I prepare cassava to avoid cyanide poisoning?"},
+  {"id": "tvns-long-covid", "kind": "fallback", "question": "Do ear-clip vagus nerve stimulators help with long COVID fatigue?"},
+  {"id": "hbot-tinnitus", "kind": "fallback", "question": "Can hyperbaric oxygen therapy help with sudden hearing loss or tinnitus?"},
+  {"id": "mugwort-allergy", "kind": "fallback", "question": "Is mugwort tea safe if I have a ragweed allergy?"}
 ]

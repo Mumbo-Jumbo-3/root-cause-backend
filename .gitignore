@@ -7,3 +7,8 @@ __pycache__/
 dist/
 .pytest_cache/
 .DS_Store
+
+# Local eval outputs. Commit a run only as a named baseline (and list it here).
+evals/results/*.jsonl
+evals/results/*.json
+!evals/results/titles-v1.jsonl

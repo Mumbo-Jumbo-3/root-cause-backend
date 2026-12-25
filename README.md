@@ -67,6 +67,22 @@ Each node reports `started` / `completed` phase events, so the UI can show progr
 
 ## Evaluation
 
+Three tiers, cheapest first. Current numbers for each are in [`evals/scorecard.md`](evals/scorecard.md).
+
+1. **Retrieval** (deterministic, about a minute, no LLM calls): `health-agent eval-rag` for the archive and `health-agent eval-data-hub` for trusted X. Run on any retrieval change.
+2. **Answers** (about $0.10-0.20 a question): `evals/trusted_x_eval.py run` puts questions through the full agent and records deterministic invariants; `audit` has `claude-sonnet-5-5` check each answer on its own for claims its cited excerpts don't support, whether it answers the question, and whether it handles disagreements. Run on any prompt or synthesis change.
+3. **Pairwise judge** (milestones): `evals/trusted_x_eval.py judge` has `claude-opus-5-5` compare two runs blind, in both orders.
+
+```bash
+uv run --env-file .env health-agent eval-rag --strategy legacy --mode production-context
+uv run --env-file .env health-agent eval-data-hub
+uv run --env-file .env python evals/trusted_x_eval.py run --label my-change    # --split heldout
+uv run --env-file .env python evals/trusted_x_eval.py audit my-change
+uv run --env-file .env python evals/trusted_x_eval.py judge titles-v1 my-change
+```
+
+### Archive retrieval
+
 [`rag/evaluation.py`](src/health_agent/rag/evaluation.py) scores retrieval against 14 hand-written questions, each with the archive sources that should come back. It compares the two retrieval strategies: `legacy` (top-k vector search plus keyword search; the production default) and `hybrid_v2` (a deeper vector candidate pool plus keyword search). Modes:
 
 - `retrieval`: only the base retrieval for the original question, up to 80 chunks
@@ -87,9 +103,9 @@ Each node reports `started` / `completed` phase events, so the UI can show progr
 What the numbers say:
 
 - **Reranking shrinks the context without losing sources.** It cuts up to 80 candidates to at most 12, and with `legacy` coverage barely moves (0.73 → 0.71).
-- **It also demotes the best match.** MRR drops from 0.84 to 0.64: in 3 of 8 questions, the expected source that base retrieval ranked first lands at rank 2–4. Eight questions with source-level labels can't tell whether that's the reranker's fault or the labels are too narrow, which is what the oracle eval below is for.
-- **Source-diversity packing helps both benchmarks when tuned to 5 chunks per source.** On a 2026-12-17 sweep over the production index, `legacy` with `reranker_max_per_source = 5` lifted 8-case coverage (0.77 → 0.83) and 12-case draft oracle sufficiency (0.50 → 0.58) with lower noise (0.40 → 0.39), whereas capping at 3 hurt single-essay claim completeness (0.50 → 0.42). Production uses `reranker_max_per_source = 5`.
-- **`hybrid_v2` wins on raw retrieval** (coverage 0.92 vs 0.73), **but loses after reranking** — dropping 12-case draft oracle sufficiency from 0.50 to 0.25 because removing MMR lets one long essay crowd top RRF slots — so `legacy` remains the default.
+- **It also demotes the best match.** MRR drops from 0.84 to 0.64: in 3 of 8 questions, the expected source that base retrieval ranked first lands at rank 2–4. Eight questions with source-level labels can't tell whether that's the reranker's fault or the labels are too narrow.
+- **Source-diversity packing helps both benchmarks when tuned to 5 chunks per source.** On a 2026-12-17 sweep over the production index, `legacy` with `reranker_max_per_source = 5` lifted 8-case coverage (0.77 → 0.83) and the sufficiency score of a since-removed claim-level oracle (0.50 → 0.58, unreviewed labels), whereas capping at 3 hurt single-essay claim completeness (0.50 → 0.42). Production uses `reranker_max_per_source = 5`.
+- **`hybrid_v2` wins on raw retrieval** (coverage 0.92 vs 0.73), **but loses after reranking** — dropping that oracle's sufficiency from 0.50 to 0.25 because removing MMR lets one long essay crowd top RRF slots — so `legacy` remains the default.
 
 **Named archive authors (2026-12-24).** Most archive files never name their author (none of George Ferman's 18, 30 of Grimhood's 37, 48 of Ray Peat's 241), so a question naming one couldn't favor their work. Each chunk is now embedded and reranked under "Title — Author", and the author is indexed with the title for full-text search; the stored chunk text is unchanged. Six named-author questions were added, each on a topic another author also covers, bringing the set to 14. Run with `legacy` on a branch of the production index:
 
@@ -102,15 +118,23 @@ What the numbers say:
 
 "What does Ray Peat say about the dangers of iron?" went from no expected source at all to rank 1. The reranker change alone (old index) gave most of the original-question gain; the new keyword index and embeddings took the named-author questions to rank 1. The one coverage loss is a swap at the cutoff: with titles visible, the reranker prefers Peat's osteoporosis essays over "Calcium and Disease: Hypertension, organ calcification, & shock" for the calcium, skin and osteoporosis question.
 
-```bash
-uv run health-agent eval-rag --strategy both --mode production-context
-```
+### Trusted-X retrieval
 
-[`rag/oracle_eval.py`](src/health_agent/rag/oracle_eval.py) adds a claim-level check. An LLM labels which chunks support each claim a good answer needs; after review, `--mode oracle-context` scores claim coverage and context noise. The oracle file ([`evals/rag_context_oracle.json`](evals/rag_context_oracle.json)) is generated by `health-agent build-rag-oracle`; its claims have not been reviewed yet.
+[`rag/data_hub_eval.py`](src/health_agent/rag/data_hub_eval.py) runs the production trusted-X search (query embeddings, Data Hub's hybrid search, Voyage rerank) on [16 cases](evals/data_hub_cases.json) covering named creators, conflicts, niche compounds and the women's-health list, with the classifier's search queries fixed. It skips reading replies and synthesis, so it costs pennies. A post counts as relevant when its own text contains one of the case's terms; the eval reports hit rate and MRR of the first relevant post, coverage of the creators expected to post on the topic, posts, creators, top-creator share, duplicates and latency.
+
+### Answers: invariants, audit and judge
+
+[`evals/trusted_x_eval.py`](evals/trusted_x_eval.py) runs questions through a full build of the agent and saves each answer with its citations, raw `answer_sources`, cost and retrieval stats. It can run any checkout, so older builds stay comparable. Every run and summary reports deterministic invariants: citations not in a creator's own words (must be 0), the share of substantive sentences with no citation, vague attributions like "one creator says", length, time, cost, creators credited and how often the Grok fallback ran. They are recomputed from saved rows, so older runs get them too.
+
+- **Questions.** [`trusted_x_questions.json`](evals/trusted_x_questions.json) (`--split dev`, the default) holds the 30 original questions (general, conflicting views, niche compounds, named creators, women's health, protocols), unchanged so `titles-v1` stays comparable, plus 5 `fallback` questions on topics the corpus barely covers, where the sufficiency gate should call Grok. [`trusted_x_heldout.json`](evals/trusted_x_heldout.json) (`--split heldout`) holds 15 fresh questions of every kind; it is never used for tuning.
+- **Audit.** `audit <label>` sends each answer, with its titled excerpts, to `claude-sonnet-5-5`. It needs no baseline. It lists every specific claim no cited excerpt supports and says whether the answer addressed the question and handled disagreements, then prints pass rates and the worst answers. Results go to `evals/results/<label>__audit.json`.
+- **Judge.** `judge <a> <b>` has `claude-opus-5-5` score two runs blind, each pair in both orders; a pair counts as a win only when both orders agree. It refuses to compare a run with source titles against one without.
+
+Local results in `evals/results/` are gitignored; only named baselines (`titles-v1`) are committed, and their numbers go in the scorecard.
 
 ### Trusted X: Data Hub vs Grok
 
-[`evals/trusted_x_eval.py`](evals/trusted_x_eval.py) runs [30 questions](evals/trusted_x_questions.json) (general, conflicting views, niche compounds, named creators, women's health, protocols) through a full build of the agent, then has `claude-opus-5-5` judge pairs blind, in both orders. A pair counts as a win only when both orders agree. It can run any checkout, so the Grok build stays comparable. Results from 2026-12-20 are in [`evals/results/`](evals/results/). In that run, X's syndication API refused the eval machine, so both builds read cited posts' text from Data Hub.
+Results from 2026-12-20, judged pairwise as above. In that run, X's syndication API refused the eval machine, so both builds read cited posts' text from Data Hub. The result files from this and the following comparisons have since been removed from the repository; their numbers are below.
 
 | Build | Judge wins vs v2 | Accuracy | Usefulness | Grounding | Perspectives | Posts / creators | X citations | Seconds | Cost |
 | ----- | ---------------: | -------: | ---------: | --------: | -----------: | ---------------: | ----------: | ------: | ---: |
@@ -182,7 +206,7 @@ The wins are within chance (sign test p = 0.40), so read this as fixing the word
 
 **Titled excerpts (2026-12-25).** The judge used to see each cited excerpt as a bare quote, so an answer that named the right creator could look like it was crediting an unnamed passage, and lose grounding points for it. Runs now save the source title the API returns for each citation (`answer_sources`), and the judge sees `[n] Title: "quote"`. Every result above was saved without titles. Their judgings still stand, but their grounding scores can't be compared with judgings of titled runs, and `judge` refuses to pair a titled run with an untitled one.
 
-`titles-v1` is the titled baseline for later runs: `cd8a216`, the same agent as `27a6e7d`. `glp1-muscle` was rerun on `6ef94e8` after the API credit ran out, with the agent unchanged. It averages 26 seconds and $0.10 a question, with 21.8 X citations crediting 4.7 creators and none off a creator's own words. All 834 of its citations carry a title.
+`titles-v1` ([`evals/results/titles-v1.jsonl`](evals/results/titles-v1.jsonl)) is the titled baseline for later runs: `cd8a216`, the same agent as `27a6e7d`. `glp1-muscle` was rerun on `6ef94e8` after the API credit ran out, with the agent unchanged. It averages 26 seconds and $0.10 a question, with 21.8 X citations crediting 4.7 creators and none off a creator's own words. All 834 of its citations carry a title.
 
 ## Running locally
 
@@ -277,4 +301,4 @@ To reuse the copy script, restore into an empty database before the container fi
 | [`resources/`](resources) | The curated archive the RAG indexes |
 | [`render.yaml`](render.yaml) | Render Blueprint for the production service |
 | [`alembic/`](alembic) | Database migrations |
-| [`evals/`](evals) | Eval fixtures |
+| [`evals/`](evals) | Eval scripts, question sets, the titled baseline and the scorecard |

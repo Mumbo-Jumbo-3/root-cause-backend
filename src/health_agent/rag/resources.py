@@ -35,14 +35,6 @@ def resource_hash(text: str, settings: Settings) -> str:
     return hash_text(f"{pipeline}\n{text}")
 
 
-def filesystem_resource_manifest(resource_path: Path) -> dict[str, str]:
-    """Map each resource to a hash of its content alone."""
-    return {
-        str(file_path.relative_to(resource_path)): hash_text(file_path.read_text(encoding="utf-8"))
-        for file_path in resource_files(resource_path)
-    }
-
-
 def expected_index_manifest(settings: Settings) -> dict[str, str]:
     """Map each resource to the hash ingest would store for it."""
     resource_path = settings.resources_dir
