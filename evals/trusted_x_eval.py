@@ -103,7 +103,7 @@ def run_one(graph, item: dict) -> dict:
         *(state.get("trusted_search_findings") or []),
         *(state.get("womens_health_search_findings") or []),
     ]
-    # The source title the app shows beside each citation, so the judge can check attribution.
+    # The source title the API returns for each citation, so the judge can check attribution.
     titles = {q: s["title"] for s in state.get("answer_sources") or [] for q in s["quotes"]}
     return {
         **item,
@@ -270,7 +270,7 @@ def _present(row: dict) -> str:
     answer, cites = row["answer"], row["citations"]
     # Older runs saved no source titles.
     excerpts = "\n".join(
-        f"[{n}] " + (f"({c['source']}) " if c.get("source") else "") + c["quote"]
+        f"[{n}] " + (f'{c["source"]}: "{c["quote"]}"' if c.get("source") else c["quote"])
         for n, c in enumerate(cites, 1)
     ) or "(none)"
     # Insert from the end so earlier offsets stay valid. Older runs saved no offsets.
@@ -304,6 +304,13 @@ def judge(label_a: str, label_b: str, workers: int) -> None:
     rows_a = {r["id"]: r for r in map(json.loads, (RESULTS / f"{label_a}.jsonl").open())}
     rows_b = {r["id"]: r for r in map(json.loads, (RESULTS / f"{label_b}.jsonl").open())}
     ids = [i for i in rows_a if i in rows_b and "error" not in rows_a[i] and "error" not in rows_b[i]]
+    # A judge shown source titles for one side only would score its grounding unfairly.
+    titled = {
+        label: any(c.get("source") for r in rows.values() for c in r.get("citations", []))
+        for label, rows in ((label_a, rows_a), (label_b, rows_b))
+    }
+    if len(set(titled.values())) > 1:
+        sys.exit(f"Only one run saved source titles {titled}; rerun the other so they compare fairly.")
     client = anthropic.Anthropic()
     verdict_model = _judge_models()
 
