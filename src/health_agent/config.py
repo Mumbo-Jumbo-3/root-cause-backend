@@ -43,7 +43,9 @@ class Settings(BaseSettings):
     data_hub_api_key: str = ""
     data_hub_trusted_list: str = "root-cause:trusted"
     data_hub_womens_health_list: str = "root-cause:womens-health"
-    data_hub_timeout_seconds: float = Field(default=10.0, gt=0)
+    # Cold-cache filtered HNSW scans on Neon can occasionally take >10s; wait rather than
+    # dropping vetted Data Hub results for unvetted Grok fallback.
+    data_hub_timeout_seconds: float = Field(default=15.0, gt=0)
     data_hub_fetch_limit: int = Field(default=100, ge=1, le=100)
     # Ceilings on relevant posts passed to synthesis; a guard on prompt size, not a quota.
     data_hub_trusted_max_posts: int = Field(default=40, ge=1, le=100)
