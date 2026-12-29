@@ -16,7 +16,7 @@ from health_agent.db.models import Thread, User
 from health_agent.server import app
 
 
-def test_migration_preserves_thread_and_public_share_ownership(isolated_database):
+def test_migration_preserves_thread_and_share_ownership(isolated_database):
     command.upgrade(isolated_database, "20261023_01")
     dsn = get_settings().database_url
     with psycopg.connect(dsn) as db:
@@ -26,7 +26,8 @@ def test_migration_preserves_thread_and_public_share_ownership(isolated_database
             INSERT INTO shared_conversations (share_id, user_id, thread_id, title)
             VALUES ('6760aae9-3acb-49b9-be11-0e8375a81464', 'legacy', 'history', 'Original')
         """)
-    command.upgrade(isolated_database, "head")
+    # The last revision before share links were pinned to checkpoints, which drops this one.
+    command.upgrade(isolated_database, "20261224_01")
     with psycopg.connect(dsn) as db:
         user, email, thread, share = db.execute("""
             SELECT users.id, users.email, threads.user_id, shared_conversations.user_id
@@ -35,10 +36,7 @@ def test_migration_preserves_thread_and_public_share_ownership(isolated_database
         assert isinstance(user, UUID)
         assert user == thread == share
         assert email == "a@example.com"
-    shared = TestClient(app).get("/share/6760aae9-3acb-49b9-be11-0e8375a81464").json()
-    assert shared["thread_id"] == "history"
-    assert shared["title"] == "Original"
-    assert "user_id" not in shared
+    command.upgrade(isolated_database, "head")
     for missing in ("not-a-uuid", "00000000-0000-0000-0000-000000000000"):
         assert TestClient(app).get(f"/share/{missing}").status_code == 404
         assert TestClient(app).get(f"/share/{missing}/state").status_code == 404

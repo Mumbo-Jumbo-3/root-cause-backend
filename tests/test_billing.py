@@ -57,8 +57,10 @@ class Graph:
         yield "messages", (answer, {"langgraph_node": "claude_synthesize"})
 
     async def aget_state(self, config):
-        return SimpleNamespace(values=self.threads[config["configurable"]["thread_id"]],
-                               config=config, next=())
+        # One checkpoint per thread: a share pins it, and reading it back gives the same state.
+        configurable = {"checkpoint_id": "latest", **config["configurable"]}
+        return SimpleNamespace(values=self.threads[configurable["thread_id"]],
+                               config={"configurable": configurable}, next=())
 
 
 @pytest_asyncio.fixture
@@ -190,7 +192,7 @@ async def test_stream_and_rest_resume_share_one_charge_per_answer_and_keep_usage
     private = (await client.get(f"/threads/{thread}/state")).json()["values"]["messages"]
     assert private[:2] == first
     assert private[3]["usage"] == result["usage"]
-    share = (await client.post("/share", json={"thread_id": thread})).json()["share_id"]
+    share = (await client.post(f"/threads/{thread}/share")).json()["share_id"]
     public = (await client.get(f"/share/{share}/state")).json()["values"]["messages"]
     assert public == [{k: v for k, v in msg.items() if k != "usage"} for msg in private]
     # Web chat may route small talk to a quick reply; agent calls are always researched.

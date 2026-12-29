@@ -144,6 +144,8 @@ class SharedConversation(Base):
     )
     title: Mapped[str] = mapped_column(Text, nullable=False, default="")
     first_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The link shows the thread as of this checkpoint, never anything asked after it.
+    checkpoint_id: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
