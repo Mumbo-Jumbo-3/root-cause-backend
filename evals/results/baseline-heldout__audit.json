@@ -1,0 +1,500 @@
+{
+ "label": "baseline-heldout",
+ "model": "claude-sonnet-5-5",
+ "summary": {
+  "invariants": {
+   "answered": 15,
+   "questions": 15,
+   "errors": 0,
+   "synthesis_fallbacks": 0,
+   "total_upstream_cost_usd": 1.8949,
+   "all_mean_upstream_cost_usd": 0.126,
+   "all_mean_seconds": 29.5,
+   "all_p90_seconds": 43.1,
+   "gate_paths": {
+    "judge": 11,
+    "fast_pass": 4
+   },
+   "stages": {
+    "classify_womens_health": {
+     "mean_ms": 984.9,
+     "p90_ms": 1089,
+     "n": 15,
+     "timings": {
+      "embed_prewarm_ms": {
+       "mean_ms": 149.6,
+       "p90_ms": 160,
+       "n": 15
+      }
+     }
+    },
+    "trusted_search": {
+     "mean_ms": 4549.5,
+     "p90_ms": 5809,
+     "n": 15,
+     "timings": {
+      "embed_ms": {
+       "mean_ms": 0,
+       "p90_ms": 0,
+       "n": 15
+      },
+      "data_hub_rtt_ms": {
+       "mean_ms": 2308.1,
+       "p90_ms": 3068,
+       "n": 15
+      },
+      "dh_vector_ms": {
+       "mean_ms": 1785.5,
+       "p90_ms": 2531,
+       "n": 15
+      },
+      "dh_keyword_ms": {
+       "mean_ms": 49.3,
+       "p90_ms": 85,
+       "n": 15
+      },
+      "dh_load_ms": {
+       "mean_ms": 239.2,
+       "p90_ms": 408,
+       "n": 15
+      },
+      "data_hub_server_ms": {
+       "mean_ms": 2091.9,
+       "p90_ms": 2826,
+       "n": 15
+      },
+      "rerank_ms": {
+       "mean_ms": 249,
+       "p90_ms": 320,
+       "n": 15
+      },
+      "replies_read_ms": {
+       "mean_ms": 1160.5,
+       "p90_ms": 1547,
+       "n": 15
+      },
+      "replies_ms": {
+       "mean_ms": 1990.7,
+       "p90_ms": 3098,
+       "n": 15
+      },
+      "replies_confirm_ms": {
+       "mean_ms": 1244.9,
+       "p90_ms": 1539,
+       "n": 10
+      }
+     }
+    },
+    "rag_retrieve_enrich": {
+     "mean_ms": 965.9,
+     "p90_ms": 905,
+     "n": 15,
+     "timings": {}
+    },
+    "rag_retrieve_base": {
+     "mean_ms": 684.1,
+     "p90_ms": 619,
+     "n": 15,
+     "timings": {}
+    },
+    "rag_merge": {
+     "mean_ms": 168.6,
+     "p90_ms": 199,
+     "n": 15,
+     "timings": {}
+    },
+    "sufficiency_gate": {
+     "mean_ms": 1566.5,
+     "p90_ms": 2654,
+     "n": 15,
+     "timings": {}
+    },
+    "claude_synthesize": {
+     "mean_ms": 16979.4,
+     "p90_ms": 26139,
+     "n": 15,
+     "timings": {}
+    },
+    "womens_health_search": {
+     "mean_ms": 4356,
+     "p90_ms": 5244,
+     "n": 3,
+     "timings": {
+      "embed_ms": {
+       "mean_ms": 0,
+       "p90_ms": 0,
+       "n": 3
+      },
+      "data_hub_rtt_ms": {
+       "mean_ms": 2523.7,
+       "p90_ms": 2952,
+       "n": 3
+      },
+      "dh_vector_ms": {
+       "mean_ms": 2102.7,
+       "p90_ms": 2543,
+       "n": 3
+      },
+      "dh_keyword_ms": {
+       "mean_ms": 29,
+       "p90_ms": 34,
+       "n": 3
+      },
+      "dh_load_ms": {
+       "mean_ms": 221.7,
+       "p90_ms": 238,
+       "n": 3
+      },
+      "data_hub_server_ms": {
+       "mean_ms": 2369.7,
+       "p90_ms": 2816,
+       "n": 3
+      },
+      "rerank_ms": {
+       "mean_ms": 234,
+       "p90_ms": 240,
+       "n": 3
+      },
+      "replies_read_ms": {
+       "mean_ms": 811,
+       "p90_ms": 950,
+       "n": 3
+      },
+      "replies_confirm_ms": {
+       "mean_ms": 1178,
+       "p90_ms": 1288,
+       "n": 2
+      },
+      "replies_ms": {
+       "mean_ms": 1596.7,
+       "p90_ms": 2065,
+       "n": 3
+      }
+     }
+    },
+    "unrestricted_grok_search": {
+     "mean_ms": 38474,
+     "p90_ms": 52647,
+     "n": 2,
+     "timings": {}
+    }
+   },
+   "node_cost_usd": {
+    "classify_womens_health": 0.000183,
+    "trusted_search": 0.008154,
+    "rag_merge": 0.000324,
+    "sufficiency_gate": 0.019704,
+    "claude_synthesize": 0.073647,
+    "womens_health_search": 0.001271,
+    "unrestricted_grok_search": 0.023046
+   },
+   "citations_off_creator_words": 0,
+   "uncited_sentence_rate": 0.337,
+   "vague_attribution_count": 4,
+   "answers_with_vague_attribution": 4,
+   "median_words": 617,
+   "mean_words": 599.7,
+   "mean_seconds": 29.5,
+   "p90_seconds": 43.1,
+   "mean_creators_credited": 4.73,
+   "mean_x_citations": 19.1,
+   "grok_fallbacks": 2,
+   "grok_fallback_rate": 0.133,
+   "mean_upstream_cost_usd": 0.126,
+   "mean_ttft_seconds": 18.44,
+   "p90_ttft_seconds": 32.65
+  },
+  "audit": {
+   "audited": 15,
+   "errors": 0,
+   "answered_question_rate": 1.0,
+   "conflicts_handled_rate": 0.867,
+   "zero_ungrounded_rate": 0.0,
+   "ungrounded_claims_total": 63,
+   "ungrounded_claims_mean": 4.2,
+   "worst": [
+    {
+     "id": "jet-lag-east",
+     "ungrounded_claims": [
+      "before 10 PM at the latest",
+      "Grimhood fasts on flights (Grimhood, Helios_Movement, and AJA_Cortes all do it)",
+      "Wear blue light blockers in the airport and on the plane; Ferman and Grimhood recommend this",
+      "Huberman: limit these [shifting cues] in the late afternoon and evening",
+      "Grimhood and Ferman both suggest a cold shower on arrival; Grimhood says to take one if you miss the sunset",
+      "Ferman suggests going to bed before 11 PM, ideally by 10",
+      "Ferman uses/lists magnesium glycinate as a flight tip",
+      "Grimhood's heavier stack (ubiquinol, IP6, raw seafood meals)",
+      "That minimum is timed in your home location",
+      "Grimhood and Ferman say to get strong morning sun",
+      "a big eastward shift is where mistimed morning light can push your clock the wrong way",
+      "Grimhood uses shielding clothing to counter nnEMF",
+      "Helios_Movement's more recent post"
+     ],
+     "notes": "The answer attributes many specific tips (blue-blocker use by Ferman and Grimhood, cold showers, Ferman's bedtime, a 10 PM landing cutoff, Grimhood's fasting and extra supplements) to people whose cited excerpts don't say them, and it adds its own light-timing rationale."
+    },
+    {
+     "id": "eggs-cholesterol",
+     "ungrounded_claims": [
+      "In a 30-day study, people eating an egg diet with 640 mg of extra cholesterol a day were compared with a placebo group.",
+      "Large particles are generally considered less harmful.",
+      "TMAO (a gut-bacteria byproduct linked to heart risk)",
+      "about 2-4 eggs a day ... also covers choline needs for most people",
+      "The very high-intake advice rests mostly on personal experience",
+      "Grimhood's own biotin problem at 16-20 a day shows the risk",
+      "check your own numbers after a few weeks ... testing is the only way to know if you're one of them"
+     ],
+     "notes": "The answer adds study details (30 days, 640 mg, placebo group) and a claim about particle size that the cited Peat excerpt does not contain, and its closing recommendation adds unsupported claims about choline, testing, and the cause of Grimhood's biotin deficiency."
+    },
+    {
+     "id": "tongkat-ali",
+     "ungrounded_claims": [
+      "Yes, cycling is the common recommendation, with roughly 3\u20134 weeks on and a 2\u20135 week break.",
+      "SHBG is the protein that binds testosterone and makes it unavailable.",
+      "Grimhood ... calls [saliva testing] inaccurate",
+      "Huberman says he still takes it and sees benefit",
+      "Cortes ... exogenous (injected) testosterone",
+      "Patrick's cited trials used it continuously for 1\u20133 months",
+      "The cycling evidence is mostly practitioner opinion, but it is low-cost and consistent with the human data showing benefits over 1\u20133 months."
+     ],
+     "notes": "The answer presents the cycling advice as a 'common recommendation' and builds on it, but the cited excerpts only show a few creators' opinions, and it claims Huberman still takes it, which the excerpts do not state."
+    },
+    {
+     "id": "blood-pressure",
+     "ungrounded_claims": [
+      "@Outdoctrination cites much larger drops from individual studies (for magnesium)",
+      "@Grimhood and @theholisticnick recommend sunlight",
+      "@Grimhood recommends at least 10-30 minutes a day of pranayama (breathwork)",
+      "Several creators mention grounding (standing barefoot on earth), but the support is mostly their own claims",
+      "@Outdoctrination recommends 1-2 tbsp of vinegar daily"
+     ],
+     "notes": "Several attributions have no support in the cited excerpts: the Grimhood breathwork and sunlight claims, the Outdoctrination magnesium figures and the vinegar recommendation, and the characterization of grounding as mostly creators' own claims."
+    },
+    {
+     "id": "omega3-dose",
+     "ungrounded_claims": [
+      "1,750 mg a day for 13 weeks has been shown to get people from 4% to 8%",
+      "omega-3 index is the share of omega-3s in your red blood cells",
+      "He cites a rat study suggesting DHA-rich oils may make membranes more prone to lipid peroxidation",
+      "If you have heart disease risk, this is worth discussing with a doctor"
+     ],
+     "notes": "Mostly well grounded, but the answer adds a 4% baseline, a red-blood-cell definition, a rat-study detail and a see-a-doctor warning that none of its cited excerpts support."
+    }
+   ]
+  }
+ },
+ "audits": [
+  {
+   "id": "zinc-cold",
+   "kind": "general",
+   "question": "Do zinc lozenges shorten a cold, and how much zinc is too much?",
+   "ungrounded_claims": [
+    "Rhonda Patrick gives the same figure and ties it to avoiding copper absorption and other issues",
+    "That is up to about 160 mg a day.",
+    "If you want to go above 40 mg/day, check with a doctor first. For daily supplementation, stay at 15\u201330 mg and watch copper if you use more for long periods."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Mostly well sourced, but the answer misframes Patrick's 'avoid copper absorption' wording as a copper-depletion rationale and adds a computed 160 mg/day figure, and its closing recommendations go beyond what the excerpts say; the 10-20 mg vs 20 mg lozenge conflict and \u226575 mg/d claim are only partly reconciled."
+  },
+  {
+   "id": "omega3-dose",
+   "kind": "general",
+   "question": "How much omega-3 from fish oil should I take, and does the form matter?",
+   "ungrounded_claims": [
+    "1,750 mg a day for 13 weeks has been shown to get people from 4% to 8%",
+    "omega-3 index is the share of omega-3s in your red blood cells",
+    "He cites a rat study suggesting DHA-rich oils may make membranes more prone to lipid peroxidation",
+    "If you have heart disease risk, this is worth discussing with a doctor"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Mostly well grounded, but the answer adds a 4% baseline, a red-blood-cell definition, a rat-study detail and a see-a-doctor warning that none of its cited excerpts support."
+  },
+  {
+   "id": "eggs-cholesterol",
+   "kind": "conflict",
+   "question": "Are eggs bad for cholesterol, and how many a day is fine?",
+   "ungrounded_claims": [
+    "In a 30-day study, people eating an egg diet with 640 mg of extra cholesterol a day were compared with a placebo group.",
+    "Large particles are generally considered less harmful.",
+    "TMAO (a gut-bacteria byproduct linked to heart risk)",
+    "about 2-4 eggs a day ... also covers choline needs for most people",
+    "The very high-intake advice rests mostly on personal experience",
+    "Grimhood's own biotin problem at 16-20 a day shows the risk",
+    "check your own numbers after a few weeks ... testing is the only way to know if you're one of them"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds study details (30 days, 640 mg, placebo group) and a claim about particle size that the cited Peat excerpt does not contain, and its closing recommendation adds unsupported claims about choline, testing, and the cause of Grimhood's biotin deficiency."
+  },
+  {
+   "id": "raw-milk",
+   "kind": "conflict",
+   "question": "Is raw milk healthier than pasteurized, or is it too risky?",
+   "ungrounded_claims": [
+    "@Outdoctrination links raw milk to fewer allergies, colds and respiratory infections",
+    "@Outdoctrination and @ChrisMasterjohn argue the risk is overblown",
+    "Gently pasteurized milk from a quality source gets you most of the nutrition with less risk",
+    "@Helios_Movement says a healthy gut and a healthy thyroid are prerequisites for dairy to work well"
+   ],
+   "answered_question": true,
+   "conflicts_handled": false,
+   "notes": "The safety disagreement is misrepresented: @Outdoctrination is said to call the risk overblown although his excerpt says it is a real risk with devastating consequences, and the allergy/cold claim attributed to him has no supporting excerpt."
+  },
+  {
+   "id": "tongkat-ali",
+   "kind": "niche",
+   "question": "Does tongkat ali raise testosterone, and should I cycle it?",
+   "ungrounded_claims": [
+    "Yes, cycling is the common recommendation, with roughly 3\u20134 weeks on and a 2\u20135 week break.",
+    "SHBG is the protein that binds testosterone and makes it unavailable.",
+    "Grimhood ... calls [saliva testing] inaccurate",
+    "Huberman says he still takes it and sees benefit",
+    "Cortes ... exogenous (injected) testosterone",
+    "Patrick's cited trials used it continuously for 1\u20133 months",
+    "The cycling evidence is mostly practitioner opinion, but it is low-cost and consistent with the human data showing benefits over 1\u20133 months."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer presents the cycling advice as a 'common recommendation' and builds on it, but the cited excerpts only show a few creators' opinions, and it claims Huberman still takes it, which the excerpts do not state."
+  },
+  {
+   "id": "taurine-longevity",
+   "kind": "niche",
+   "question": "Should I supplement taurine for longevity?",
+   "ungrounded_claims": [
+    "@Helios_Movement says taurine could do more for \"blood sugar, liver, heart and more\" than most fancy supplements (the excerpt only mentions mitochondria)",
+    "In 2023, @BradStanfieldMD said he didn't plan to buy separate taurine supplements (no date in the excerpt)",
+    "In 2025 he said he supplements based on the human RCT results (no date in the excerpt)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well grounded, but it widens @Helios_Movement's claim beyond the cited excerpt (mitochondria only) and adds years to Stanfield's statements that the excerpts don't give."
+  },
+  {
+   "id": "patrick-sauna",
+   "kind": "creator",
+   "question": "What does Rhonda Patrick say about sauna use for longevity?",
+   "ungrounded_claims": [
+    "she links them to protection against Alzheimer's, heart disease, and muscle atrophy",
+    "He suggests tracking core body temperature adaptation instead"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds specifics that no cited excerpt supports: Patrick's link between HSPs and Alzheimer's, heart disease and muscle atrophy (the excerpt says only \"chronic diseases\"), and Masterjohn's suggestion to track core temperature adaptation."
+  },
+  {
+   "id": "cortes-trt-fertility",
+   "kind": "creator",
+   "question": "What does AJA Cortes say about TRT and fertility?",
+   "ungrounded_claims": [
+    "He says there is no TRT protocol that preserves fertility",
+    "In 2021 he said the effects of steroids on fertility are overestimated",
+    "His carnitine protocol is labeled experimental by him"
+   ],
+   "answered_question": true,
+   "conflicts_handled": false,
+   "notes": "The opening claims he says no TRT protocol preserves fertility, which the cited excerpt [1] does not support and which contradicts [6], where he says HCG maintains testicular function and many men conceive on cycle, and the answer never flags this tension."
+  },
+  {
+   "id": "pcos-inositol",
+   "kind": "womens",
+   "question": "Does inositol help with PCOS, and which form or ratio should I take?",
+   "ungrounded_claims": [
+    "He usually means plain myo-inositol when he says \"inositol.\"",
+    "Plain myo-inositol is a reasonable cheaper alternative.",
+    "His concern is a reason to monitor blood sugar if you're on other medications."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well cited, but it adds unsupported interpretation in the disagreement section: what Grimhood means by \"inositol,\" myo-inositol as a cheaper alternative, and advice to monitor blood sugar."
+  },
+  {
+   "id": "iron-pregnancy",
+   "kind": "womens",
+   "question": "How do I keep my iron up during pregnancy without getting constipated?",
+   "ungrounded_claims": [
+    "@ChrisMasterjohn notes the studies on iron dosing used ferrous sulfate",
+    "Too much [magnesium] causes loose stools, so start low",
+    "lactoferrin outperformed ferrous sulfate for raising serum iron and hemoglobin in pregnancy"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well grounded, but it adds a claim that Masterjohn's cited studies used ferrous sulfate, a magnesium loose-stool warning, and a pregnancy context for the lactoferrin claim, none of which the cited excerpts state."
+  },
+  {
+   "id": "perimenopause-sleep",
+   "kind": "womens",
+   "question": "What helps with sleep problems and night sweats in perimenopause?",
+   "ungrounded_claims": [
+    "black cohosh can be an effective part of a formulation for menopausal sleep problems",
+    "a woman in her 40s whose insomnia resolved immediately after she stopped prescribed estrogen",
+    "do not start DHEA or pregnenolone without bloodwork",
+    "Once periods have stopped, there's no cycle to time to"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Several details go beyond the excerpts: black cohosh is never named in the cited excerpt, the woman's age and 'prescribed' estrogen are added, and the bloodwork warning is attached to DHEA and pregnenolone though the excerpt does not name them."
+  },
+  {
+   "id": "jet-lag-east",
+   "kind": "protocol",
+   "question": "Give me a protocol to beat jet lag when flying east.",
+   "ungrounded_claims": [
+    "before 10 PM at the latest",
+    "Grimhood fasts on flights (Grimhood, Helios_Movement, and AJA_Cortes all do it)",
+    "Wear blue light blockers in the airport and on the plane; Ferman and Grimhood recommend this",
+    "Huberman: limit these [shifting cues] in the late afternoon and evening",
+    "Grimhood and Ferman both suggest a cold shower on arrival; Grimhood says to take one if you miss the sunset",
+    "Ferman suggests going to bed before 11 PM, ideally by 10",
+    "Ferman uses/lists magnesium glycinate as a flight tip",
+    "Grimhood's heavier stack (ubiquinol, IP6, raw seafood meals)",
+    "That minimum is timed in your home location",
+    "Grimhood and Ferman say to get strong morning sun",
+    "a big eastward shift is where mistimed morning light can push your clock the wrong way",
+    "Grimhood uses shielding clothing to counter nnEMF",
+    "Helios_Movement's more recent post"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer attributes many specific tips (blue-blocker use by Ferman and Grimhood, cold showers, Ferman's bedtime, a 10 PM landing cutoff, Grimhood's fasting and extra supplements) to people whose cited excerpts don't say them, and it adds its own light-timing rationale."
+  },
+  {
+   "id": "blood-pressure",
+   "kind": "protocol",
+   "question": "What's a simple daily routine to lower my blood pressure without medication?",
+   "ungrounded_claims": [
+    "@Outdoctrination cites much larger drops from individual studies (for magnesium)",
+    "@Grimhood and @theholisticnick recommend sunlight",
+    "@Grimhood recommends at least 10-30 minutes a day of pranayama (breathwork)",
+    "Several creators mention grounding (standing barefoot on earth), but the support is mostly their own claims",
+    "@Outdoctrination recommends 1-2 tbsp of vinegar daily"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Several attributions have no support in the cited excerpts: the Grimhood breathwork and sunlight claims, the Outdoctrination magnesium figures and the vinegar recommendation, and the characterization of grounding as mostly creators' own claims."
+  },
+  {
+   "id": "babesiosis",
+   "kind": "fallback",
+   "question": "How is babesiosis treated, and what helps recovery alongside the medication?",
+   "ungrounded_claims": [
+    "@Grimhood has recommended quinone-rich herbs for tick-borne illness"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer says Grimhood recommended quinone-rich herbs \"for tick-borne illness\", but the cited excerpt never names tick-borne illness or babesiosis, so that context is invented."
+  },
+  {
+   "id": "ciguatera",
+   "kind": "fallback",
+   "question": "What should I do if I think I have ciguatera poisoning from reef fish?",
+   "ungrounded_claims": [
+    "Describing this sequence to clinicians helps."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Nearly everything is supported by the cited excerpts; the only unsupported claim is the minor advice that describing the symptom sequence to clinicians helps."
+  }
+ ]
+}

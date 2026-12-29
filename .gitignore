@@ -12,3 +12,9 @@ dist/
 evals/results/*.jsonl
 evals/results/*.json
 !evals/results/titles-v1.jsonl
+!evals/results/baseline-dev.jsonl
+!evals/results/baseline-dev__audit.json
+!evals/results/baseline-dev__evidence.jsonl
+!evals/results/baseline-heldout.jsonl
+!evals/results/baseline-heldout__audit.json
+!evals/results/baseline-heldout__evidence.jsonl

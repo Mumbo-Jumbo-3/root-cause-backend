@@ -1,0 +1,831 @@
+{
+ "label": "baseline-dev",
+ "model": "claude-sonnet-5-5",
+ "summary": {
+  "invariants": {
+   "answered": 35,
+   "questions": 35,
+   "errors": 0,
+   "synthesis_fallbacks": 0,
+   "total_upstream_cost_usd": 4.3288,
+   "all_mean_upstream_cost_usd": 0.124,
+   "all_mean_seconds": 28.0,
+   "all_p90_seconds": 46.5,
+   "gate_paths": {
+    "fast_pass": 12,
+    "judge": 23
+   },
+   "stages": {
+    "classify_womens_health": {
+     "mean_ms": 1035.5,
+     "p90_ms": 1258,
+     "n": 35,
+     "timings": {
+      "embed_prewarm_ms": {
+       "mean_ms": 191.3,
+       "p90_ms": 252,
+       "n": 35
+      }
+     }
+    },
+    "rag_retrieve_base": {
+     "mean_ms": 579.5,
+     "p90_ms": 546,
+     "n": 35,
+     "timings": {}
+    },
+    "rag_retrieve_enrich": {
+     "mean_ms": 946.8,
+     "p90_ms": 911,
+     "n": 35,
+     "timings": {}
+    },
+    "trusted_search": {
+     "mean_ms": 4813.0,
+     "p90_ms": 6023,
+     "n": 35,
+     "timings": {
+      "embed_ms": {
+       "mean_ms": 0,
+       "p90_ms": 0,
+       "n": 35
+      },
+      "data_hub_rtt_ms": {
+       "mean_ms": 2468.9,
+       "p90_ms": 3801,
+       "n": 35
+      },
+      "dh_vector_ms": {
+       "mean_ms": 1901.8,
+       "p90_ms": 3364,
+       "n": 35
+      },
+      "dh_keyword_ms": {
+       "mean_ms": 64.2,
+       "p90_ms": 94,
+       "n": 35
+      },
+      "dh_load_ms": {
+       "mean_ms": 262.9,
+       "p90_ms": 403,
+       "n": 35
+      },
+      "data_hub_server_ms": {
+       "mean_ms": 2248.2,
+       "p90_ms": 3609,
+       "n": 35
+      },
+      "rerank_ms": {
+       "mean_ms": 250.8,
+       "p90_ms": 335,
+       "n": 35
+      },
+      "replies_read_ms": {
+       "mean_ms": 1128.3,
+       "p90_ms": 1573,
+       "n": 35
+      },
+      "replies_confirm_ms": {
+       "mean_ms": 1463.7,
+       "p90_ms": 1884,
+       "n": 23
+      },
+      "replies_ms": {
+       "mean_ms": 2090.3,
+       "p90_ms": 3091,
+       "n": 35
+      }
+     }
+    },
+    "rag_merge": {
+     "mean_ms": 200.7,
+     "p90_ms": 285,
+     "n": 35,
+     "timings": {}
+    },
+    "sufficiency_gate": {
+     "mean_ms": 1541.0,
+     "p90_ms": 2816,
+     "n": 35,
+     "timings": {}
+    },
+    "claude_synthesize": {
+     "mean_ms": 15946.2,
+     "p90_ms": 23186,
+     "n": 35,
+     "timings": {}
+    },
+    "womens_health_search": {
+     "mean_ms": 4292,
+     "p90_ms": 5606,
+     "n": 5,
+     "timings": {
+      "embed_ms": {
+       "mean_ms": 0,
+       "p90_ms": 0,
+       "n": 5
+      },
+      "data_hub_rtt_ms": {
+       "mean_ms": 2000.2,
+       "p90_ms": 2718,
+       "n": 5
+      },
+      "dh_vector_ms": {
+       "mean_ms": 1470,
+       "p90_ms": 2242,
+       "n": 5
+      },
+      "dh_keyword_ms": {
+       "mean_ms": 68.4,
+       "p90_ms": 89,
+       "n": 5
+      },
+      "dh_load_ms": {
+       "mean_ms": 231.6,
+       "p90_ms": 349,
+       "n": 5
+      },
+      "data_hub_server_ms": {
+       "mean_ms": 1788.8,
+       "p90_ms": 2565,
+       "n": 5
+      },
+      "rerank_ms": {
+       "mean_ms": 281.4,
+       "p90_ms": 355,
+       "n": 5
+      },
+      "replies_read_ms": {
+       "mean_ms": 1009.8,
+       "p90_ms": 1229,
+       "n": 5
+      },
+      "replies_confirm_ms": {
+       "mean_ms": 1248,
+       "p90_ms": 1461,
+       "n": 4
+      },
+      "replies_ms": {
+       "mean_ms": 2008.2,
+       "p90_ms": 2584,
+       "n": 5
+      }
+     }
+    },
+    "unrestricted_grok_search": {
+     "mean_ms": 25538.5,
+     "p90_ms": 32875,
+     "n": 6,
+     "timings": {}
+    }
+   },
+   "node_cost_usd": {
+    "classify_womens_health": 0.000183,
+    "trusted_search": 0.008938,
+    "rag_merge": 0.000335,
+    "claude_synthesize": 0.071329,
+    "sufficiency_gate": 0.018077,
+    "womens_health_search": 0.000837,
+    "unrestricted_grok_search": 0.02398
+   },
+   "citations_off_creator_words": 0,
+   "uncited_sentence_rate": 0.33,
+   "vague_attribution_count": 8,
+   "answers_with_vague_attribution": 7,
+   "median_words": 571,
+   "mean_words": 566.5,
+   "mean_seconds": 28.0,
+   "p90_seconds": 46.5,
+   "mean_creators_credited": 4.26,
+   "mean_x_citations": 17.9,
+   "grok_fallbacks": 6,
+   "grok_fallback_rate": 0.171,
+   "mean_upstream_cost_usd": 0.124,
+   "mean_ttft_seconds": 17.42,
+   "p90_ttft_seconds": 38.44
+  },
+  "audit": {
+   "audited": 35,
+   "errors": 0,
+   "answered_question_rate": 1.0,
+   "conflicts_handled_rate": 0.886,
+   "zero_ungrounded_rate": 0.029,
+   "ungrounded_claims_total": 184,
+   "ungrounded_claims_mean": 5.26,
+   "worst": [
+    {
+     "id": "nad",
+     "ungrounded_claims": [
+      "Opening claim that human trials haven't shown clear functional benefit and one large trial in early Parkinson's found worse outcomes (\"large\" not supported)",
+      "\"the evidence suggests NR and NMN work about equally, and cheaper niacin forms may do much the same\" as a blanket claim",
+      "\"Supplementing with NAD precursors for months ... can cause over-methylation\" is supported, but \"Helios_Movement lists... people with unaddressed\" truncated - none",
+      "Their argument is supported by a review that notes most orally administered NR is converted to NAM ... then to nicotinic acid (the review was not tied to Masterjohn/Grimhood's argument and is from BradStanfieldMD's excerpt)",
+      "Huberman takes sublingual NMN for energy, not longevity - omits that he agrees NR is probably better, but is supported",
+      "Dr. Patrick says ... Parkinson's effect unresolved, 'skip it if you have a neurological condition unless a doctor is involved' - no source says to skip it",
+      "@Grimhood says ... 'optimize for circadian rhythm and gut microbiome' omitted; claim that Grimhood noticed little difference between NMN, NR and niacin is supported",
+      "Bryan Johnson found NR and NMN had equivalent effects on his intracellular NAD levels is supported",
+      "She concedes that controlled human trials don't yet give strong evidence for performance (excerpt doesn't mention performance)",
+      "Patrick's NOPARK \"result\" named as NOPARK is not in the excerpt"
+     ],
+     "notes": "The answer is mostly well grounded and fairly presents the skeptic vs. supporter split, but it adds unsupported advice (e.g., skip it with a neurological condition, 'performance' framing for Patrick, 'large' trial) and misattributes a review by Stanfield as support for Masterjohn and Grimhood's view; it also says Helios lists neurological disorders as a group who might benefit while advising avoiding it, an internal tension."
+    },
+    {
+     "id": "milk-supply",
+     "ungrounded_claims": [
+      "Not eating enough is one of the most commonly cited reasons for low supply",
+      "One mother who raised her intake from 1950 to 3910 kcal/day",
+      "@Grimhood calls skim milk a poor use of calories",
+      "For supply, whole milk gives more calories",
+      "Undereating means your body raids its own stores, including calcium, iron, zinc, magnesium, DHA, choline, B12 and iodine",
+      "@Grimhood stresses these (seafood, eggs and organ meats) because about 30% of breast milk's longer-chain polyunsaturated fats come directly from the mother's diet",
+      "energy balls ... when newly postpartum",
+      "@BioavailableNd and @celestialbe1ng also list shellfish, liver and oysters (eggs and dairy also listed as best-supported foods)",
+      "@Grimhood supports small amounts of black seed oil",
+      "suggests strength work instead"
+     ],
+     "notes": "The answer rests on several unsupported claims, most notably the Grimhood skim-milk critique citing an excerpt that never mentions skim milk, so the disagreement it presents is invented, and the tidy skim-vs-whole and herb conflicts are not fairly grounded."
+    },
+    {
+     "id": "red-light",
+     "ungrounded_claims": [
+      "Outdoctrination makes the same point about red light penetrating skin to enhance mitochondrial function (neither [2] nor [3] is from Outdoctrination)",
+      "the sleep study was of female basketball players",
+      "hair: cited as more than doubling hair growth",
+      "blood sugar: a single session, with the rise measured after a glucose load",
+      "They come largely from one account that also promotes paid coaching calls",
+      "The brain and Alzheimer's claims rest partly on animal data and mechanisms",
+      "Heat lamps mostly give infrared light",
+      "Session lengths in the cited studies were roughly 5 to 30 minutes, 2 to 5 times a week",
+      "The skin, wound-healing, and recovery evidence is the most consistent"
+     ],
+     "notes": "The answer adds several details that no cited excerpt supports, including the basketball players, the hair-growth result, the glucose load, the coaching-call claim, the animal-data claim and the heat-lamp characterization."
+    },
+    {
+     "id": "bpc-157",
+     "ungrounded_claims": [
+      "He also sells BPC-157 through affiliate links.",
+      "Several creators agree that injectables suit tissue repair and oral suits the gut.",
+      "They also say effects are systemic, so injecting directly into the tendon likely isn't necessary",
+      "@Grimhood advises against average people self-injecting into tendons or joints.",
+      "Huberman and @Helios_Movement raise the same concern (about vascularizing tumors).",
+      "and called for a proper multi-site RCT",
+      "He says the most common problem is underdosing",
+      "quick recovery from an ankle sprain",
+      "@hubermanlab ... he wants controlled trials"
+     ],
+     "notes": "The answer covers the evidence and the Huberman versus Cortes disagreement well, but it adds several uncited or unsupported claims: affiliate links, Grimhood's advice, the systemic-effects point, Huberman's call for a multi-site RCT, and underdosing as the most common problem."
+    },
+    {
+     "id": "postpartum",
+     "ungrounded_claims": [
+      "Hair loss and fatigue are both framed as signs of postpartum depletion (excerpt [5] mentions hair but not fatigue or signs of depletion)",
+      "@BioavailableNd and @celestialbe1ng say they recommend crushed aspirin (or a topical aspirin tonic) postpartum",
+      "It's based on practitioner opinion rather than trial data, so check with your doctor first",
+      "Topical options like caffeine shampoo, niacinamide and red light therapy are suggested by trusted accounts for general hair loss",
+      "For fatigue, rest and warmth matter (rest is not supported)",
+      "In May 2026 she said the shedding itself is just hormonal",
+      "In July 2026 she said hormones are only half the story",
+      "In August 2026 she said the shedding is hormonal but whether it grows back depends on iron status",
+      "@Grimhood suggests a hormone and thyroid panel to rule out other causes"
+     ],
+     "notes": "The aspirin section cites an excerpt that never mentions aspirin or @BioavailableNd, and the answer adds invented dates and an unsupported @Grimhood recommendation while presenting @iam_preethi's compatible statements as contradictory positions."
+    }
+   ]
+  }
+ },
+ "audits": [
+  {
+   "id": "seed-oils",
+   "kind": "conflict",
+   "question": "Are seed oils inflammatory, and should I avoid them completely?",
+   "ungrounded_claims": [
+    "Even skeptics agree on that [that heated and reheated oils should be avoided firmly]",
+    "The strongest, most widely shared concern is heated and reheated oils"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is well sourced and presents the disagreement fairly, but its conclusion that skeptics broadly agree on avoiding heated oils rests only on Patrick's cooking concern, and Stanfield's excerpt says nothing about heating."
+  },
+  {
+   "id": "protein-40",
+   "kind": "general",
+   "question": "How much protein should I eat to build muscle after 40?",
+   "ungrounded_claims": [
+    "If you want a margin, 1 g per lb of body weight (about 2.2 g/kg) is a common upper target.",
+    "Adults over 45 average only about 1.2 g/kg, so many people in this age group are below the range where gains are largest.",
+    "Ferman: \"2\u20132.5 g/kg\" range (the cited excerpt gives no numeric range, only \"this\")",
+    "That claim comes from his own experience with clients and is not backed by trial data here",
+    "It has the most randomized-trial and meta-analysis support in the evidence.",
+    "Dr. Brad Schoenfeld, as relayed by Patrick, suggests basing protein on lean mass rather than total body weight (excerpt gives no figure and is about fat loss for overweight individuals)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer attributes a 2\u20132.5 g/kg range and a client-experience basis to Ferman although the cited excerpt shows neither, and it adds an unsupported 1 g/lb = 2.2 g/kg 'common upper target' claim."
+  },
+  {
+   "id": "magnesium-sleep",
+   "kind": "general",
+   "question": "What's the best form of magnesium for sleep, and how much should I take?",
+   "ungrounded_claims": [
+    "He reaffirmed in late 2024 that he stands by it as the better sleep form.",
+    "In 2025 he said bisglycinate can substitute for it.",
+    "He also says all bioavailable forms cross the blood-brain barrier."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The Grimhood blood-brain-barrier claim is not in the cited excerpt, and the 'late 2024' and '2025' dates for Huberman's statements are not in the excerpts either."
+  },
+  {
+   "id": "creatine-brain",
+   "kind": "general",
+   "question": "Does creatine help cognition, and is it safe long term?",
+   "ungrounded_claims": [
+    "@Outdoctrination posts about IQ gains and ~90% recovery after brain injury",
+    "These are far stronger than the more cautious statements from Patrick and the archive",
+    "@Outdoctrination also uses 5 g/day as a baseline",
+    "Patrick takes 10 g because it's harder to raise creatine in the brain than in muscle",
+    "She called this a pleasant surprise",
+    "Patrick relays Dr. Layne Norton",
+    "multiple studies show cognitive benefits in older adults"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer attributes claims to @Outdoctrination, Layne Norton, a specific 10 g personal dose and a 'pleasant surprise' remark that no cited excerpt contains, and it narrows the cognitive-benefit finding to older adults without support."
+  },
+  {
+   "id": "low-ferritin",
+   "kind": "general",
+   "question": "How do I raise low ferritin if iron supplements upset my stomach?",
+   "ungrounded_claims": [
+    "checking \"ceruloplasmin (a copper-dependent protein that helps regulate iron)\"",
+    "@Outdoctrination \"(who sells it)\"",
+    "\"@Grimhood and @theholisticnick both favor red meat and liver\"",
+    "\"keep them [coffee, tea, dairy] away from iron-rich meals while you are deficient\"",
+    "H. pylori \"(a stomach infection)\" competing for iron and limiting uptake",
+    "\"ferritin rises with inflammation\""
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds several claims the excerpts don't support, most notably advice to avoid coffee, tea and dairy while deficient, which inverts a source that describes them as ways to moderate absorption when stores are adequate."
+  },
+  {
+   "id": "red-light",
+   "kind": "general",
+   "question": "Is red light therapy worth it, and what does it actually do?",
+   "ungrounded_claims": [
+    "Outdoctrination makes the same point about red light penetrating skin to enhance mitochondrial function (neither [2] nor [3] is from Outdoctrination)",
+    "the sleep study was of female basketball players",
+    "hair: cited as more than doubling hair growth",
+    "blood sugar: a single session, with the rise measured after a glucose load",
+    "They come largely from one account that also promotes paid coaching calls",
+    "The brain and Alzheimer's claims rest partly on animal data and mechanisms",
+    "Heat lamps mostly give infrared light",
+    "Session lengths in the cited studies were roughly 5 to 30 minutes, 2 to 5 times a week",
+    "The skin, wound-healing, and recovery evidence is the most consistent"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds several details that no cited excerpt supports, including the basketball players, the hair-growth result, the glucose load, the coaching-call claim, the animal-data claim and the heat-lamp characterization."
+  },
+  {
+   "id": "apob-carnivore",
+   "kind": "conflict",
+   "question": "My ApoB went up on a carnivore diet. Should I worry, and what can I do?",
+   "ungrounded_claims": [
+    "A rise in ApoB is a recognised risk marker, so it's worth investigating and acting on; it isn't an emergency by itself",
+    "VLDL is the liver particle that carries ApoB",
+    "Masterjohn: \"there is no basis for believing ApoB or LDL-C need to be maximally suppressed\" (cited excerpt [20] does not say this)",
+    "Lower it (Stanfield, Patrick) ... ApoB-lowering has the strongest outcome evidence",
+    "Berberine described as a possible supplement for the user's ApoB (cited trial excerpt doesn't mention berberine by name)",
+    "A liver panel is also suggested to go with ApoB testing (excerpt [5] only lists it among a list of tests)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The Masterjohn \"no basis for maximal suppression\" claim is attributed to an excerpt [20] that says nothing about ApoB or LDL-C suppression (it is about butter), and several framing and safety claims have no cited support."
+  },
+  {
+   "id": "fruit-glucose",
+   "kind": "conflict",
+   "question": "Are glucose spikes from fruit harmful for someone without diabetes?",
+   "ungrounded_claims": [
+    "Grimhood notes that high-glycemic fruits, such as bananas, can override fruit's protective buffering and act more like sucrose (bananas are not named in the cited excerpts)",
+    "Fructose and fruit juices score well below glucose and bread on glycemic lists (table doesn't show whole fruit; juices listed are mixed, e.g. orange juice 74 vs. wheat bread, so \"well below bread\" is overstated)",
+    "Dr. Rhonda Patrick (answer attributes @foundmyfitness posts to her by name; excerpts only show the account)",
+    "Masterjohn: \"some oxidative stress occurs above 140, but he wouldn't worry about one such meal a week\" (excerpt 21 does not say what the meal or threshold refers to)",
+    "Outdoctrination argues the quick rise and fall is good (answer frames it as the opposite view on fruit, but excerpts are not about fruit)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer attributes @foundmyfitness posts to Rhonda Patrick by name and uses non-fruit-specific excerpts (e.g., the banana claim and the one-meal-a-week remark) as if they were about fruit, which the cited excerpts do not support."
+  },
+  {
+   "id": "light-caffeine",
+   "kind": "protocol",
+   "question": "How should I time morning sunlight and caffeine for better sleep?",
+   "ungrounded_claims": [
+    "Otherwise he goes outside. (Masterjohn)",
+    "Get outside for sunlight ... have breakfast, and keep caffeine to the morning with a hard stop by early afternoon at the latest.",
+    "nobody here argues sunlight has to wait for caffeine",
+    "The 3-hours-before-bed finding is a floor, not a safe target.",
+    "If you go to bed early or are caffeine-sensitive, stop earlier."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well sourced but adds uncited claims, notably that Masterjohn otherwise goes outside and the closing advice that the 3-hour finding is a floor and to stop earlier if caffeine-sensitive."
+  },
+  {
+   "id": "cold-plunge",
+   "kind": "general",
+   "question": "Does cold plunging after lifting hurt muscle growth?",
+   "ungrounded_claims": [
+    "a podcast guest (Huberman's androgen claim is said to come from \"his own view and a podcast guest\")",
+    "Patrick is more definite that it is \"probably harming your gains\"",
+    "moving cold to another time costs you little",
+    "those [mood/resilience] benefits don't depend on timing",
+    "Cold is not a replacement for exercise",
+    "Chris Masterjohn agrees on direction (his excerpt is about room/AC temperature, not cold plunging after lifting)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer invents a direct quote attributed to Patrick (\"probably harming your gains\") and builds its Huberman-vs-Patrick contrast and recommendation on it, and it also adds unsupported claims about a podcast guest and about mood benefits being timing-independent."
+  },
+  {
+   "id": "retatrutide",
+   "kind": "niche",
+   "question": "Is retatrutide safe, and which side effects should I watch for?",
+   "ungrounded_claims": [
+    "Thyroid concerns are well known for GLP-1 drugs (the Helios_Movement excerpt never mentions the thyroid)",
+    "@Outdoctrination says gut issues are a big deal that people gloss over",
+    "@Outdoctrination (June 2026), @AJA_Cortes (October 2025) and @AJA_Cortes (October 2026): none of the excerpts gives these dates",
+    "If a raised heart rate hasn't eased after many months, @AJA_Cortes says it isn't going away (the excerpt never says what \"it\" is)",
+    "@AJA_Cortes says heart rate tends to stabilize and presenting it as risky is silly (the excerpts don't say these remarks are about heart rate)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds thyroid framing and an Outdoctrination view on gut issues that the cited excerpts don't contain, and it attaches dates and heart-rate referents that the excerpts don't show."
+  },
+  {
+   "id": "thiamine",
+   "kind": "niche",
+   "question": "What is high-dose thiamine (B1) used for, and what are the risks?",
+   "ungrounded_claims": [
+    "RDA of about 1\u20131.5 mg",
+    "A matched analysis of traumatic brain injury found about 55% lower mortality",
+    "narrowly avoided hospitalization",
+    "Metformin also depletes thiamine and inhibits its absorption",
+    "if you get brain fog or excess sleepiness, back off",
+    "@Grimhood says TTFD gives faster results, but if you're unaware of the cofactors needed, stick to hydrochloride",
+    "a small pilot study"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Several claims have no support in the cited excerpts, notably the metformin interaction (cited excerpt is just a question) and the Grimhood TTFD advice (cited excerpt is about 3-6 g doses)."
+  },
+  {
+   "id": "methylene-blue",
+   "kind": "niche",
+   "question": "Does methylene blue have real benefits for energy or mitochondria?",
+   "ungrounded_claims": [
+    "If you feel fatigued without a known mitochondrial problem, MB is unlikely to be the first fix",
+    "Most of the broader benefit claims come from enthusiast posts rather than the archive"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is well grounded and cites its sources, but the closing advice about fatigue and the claim about where benefit claims come from go beyond what the cited excerpts say."
+  },
+  {
+   "id": "bpc-157",
+   "kind": "niche",
+   "question": "What's the evidence for BPC-157 for tendon healing?",
+   "ungrounded_claims": [
+    "He also sells BPC-157 through affiliate links.",
+    "Several creators agree that injectables suit tissue repair and oral suits the gut.",
+    "They also say effects are systemic, so injecting directly into the tendon likely isn't necessary",
+    "@Grimhood advises against average people self-injecting into tendons or joints.",
+    "Huberman and @Helios_Movement raise the same concern (about vascularizing tumors).",
+    "and called for a proper multi-site RCT",
+    "He says the most common problem is underdosing",
+    "quick recovery from an ankle sprain",
+    "@hubermanlab ... he wants controlled trials"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer covers the evidence and the Huberman versus Cortes disagreement well, but it adds several uncited or unsupported claims: affiliate links, Grimhood's advice, the systemic-effects point, Huberman's call for a multi-site RCT, and underdosing as the most common problem."
+  },
+  {
+   "id": "nad",
+   "kind": "niche",
+   "question": "Should I take NAD+ precursors like NMN or NR?",
+   "ungrounded_claims": [
+    "Opening claim that human trials haven't shown clear functional benefit and one large trial in early Parkinson's found worse outcomes (\"large\" not supported)",
+    "\"the evidence suggests NR and NMN work about equally, and cheaper niacin forms may do much the same\" as a blanket claim",
+    "\"Supplementing with NAD precursors for months ... can cause over-methylation\" is supported, but \"Helios_Movement lists... people with unaddressed\" truncated - none",
+    "Their argument is supported by a review that notes most orally administered NR is converted to NAM ... then to nicotinic acid (the review was not tied to Masterjohn/Grimhood's argument and is from BradStanfieldMD's excerpt)",
+    "Huberman takes sublingual NMN for energy, not longevity - omits that he agrees NR is probably better, but is supported",
+    "Dr. Patrick says ... Parkinson's effect unresolved, 'skip it if you have a neurological condition unless a doctor is involved' - no source says to skip it",
+    "@Grimhood says ... 'optimize for circadian rhythm and gut microbiome' omitted; claim that Grimhood noticed little difference between NMN, NR and niacin is supported",
+    "Bryan Johnson found NR and NMN had equivalent effects on his intracellular NAD levels is supported",
+    "She concedes that controlled human trials don't yet give strong evidence for performance (excerpt doesn't mention performance)",
+    "Patrick's NOPARK \"result\" named as NOPARK is not in the excerpt"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well grounded and fairly presents the skeptic vs. supporter split, but it adds unsupported advice (e.g., skip it with a neurological condition, 'performance' framing for Patrick, 'large' trial) and misattributes a review by Stanfield as support for Masterjohn and Grimhood's view; it also says Helios lists neurological disorders as a group who might benefit while advising avoiding it, an internal tension."
+  },
+  {
+   "id": "grimhood-glyphosate",
+   "kind": "creator",
+   "question": "What does Grimhood recommend for glyphosate detox?",
+   "ungrounded_claims": [
+    "glycine and glutathione support (glutathione appears in none of the cited excerpts)",
+    "Redox status is his term for the body's antioxidant and oxidative balance"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well grounded, but the opening summary adds glutathione support and a definition of \"redox\" that no cited excerpt states."
+  },
+  {
+   "id": "masterjohn-copper-zinc",
+   "kind": "creator",
+   "question": "What does Chris Masterjohn say about balancing copper and zinc?",
+   "ungrounded_claims": [
+    "In 2017 he wrote that zinc can cause copper deficiency, but balancing zinc and copper is overblown",
+    "In 2019 he said he doesn't recommend looking at the zinc-to-copper ratio",
+    "~10:1 in 2017, 2:1 to 15:1 in 2020, and 1/15th to 1/2 in 2023",
+    "His 2024 post on inflammation fits that reading",
+    "Masterjohn does supplement zinc, but with copper alongside"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer covers Masterjohn's views well, but the 'conflict' section attaches years (2017, 2019, 2020, 2023, 2024) that no cited excerpt provides, and it builds a timeline and reconciliation on them."
+  },
+  {
+   "id": "stanfield-metformin",
+   "kind": "creator",
+   "question": "What does Brad Stanfield think about metformin for longevity?",
+   "ungrounded_claims": [
+    "and he follows the guidelines",
+    "For his own rapamycin-and-exercise trial, he notes the study was only 13 weeks",
+    "so it is exploratory",
+    "This trial is about rapamycin, which he compares to metformin"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The caveats section attributes the 13-week, 40-participant caveats to his own rapamycin-and-exercise trial and calls it exploratory, but excerpt 17 never names the trial, and nothing in the excerpts says he follows guidelines."
+  },
+  {
+   "id": "huberman-focus",
+   "kind": "creator",
+   "question": "What does Huberman recommend for improving focus?",
+   "ungrounded_claims": [
+    "read or watch as if you'll need to comment on or share the content (applied to 'each reading, watching or learning attempt'; excerpt [5] only gives a strategy of finding content engaging enough to comment on or share, not a recommendation to read as if you'll need to share)",
+    "Alpha-GPC is taken 'before deep work' - supported; but 'offsetting increased TMAO (a compound linked to heart-health concerns)' - the heart-health characterization of TMAO is not in the excerpts",
+    "Fixating gaze is claimed as something that 'should improve concentration' via 'Use your eyes' - supported by [12]; however 'Set a timer... the next time is easier' linking [2] to the timer exercise is an inference",
+    "he 'doesn't recommend nicotine' as framed in the overview, while the excerpt says only 'not suggesting it' - acceptable; but 'Huberman's core advice is to treat focus as a trainable skill' is a summary not stated in excerpts",
+    "'More recently he said he's experimenting with...' - the 'more recently' timing is not supported by the excerpts",
+    "'An earlier post recommended a daily 13-minute meditation' - the 'earlier' timing is not supported by the excerpts"
+   ],
+   "answered_question": true,
+   "conflicts_handled": false,
+   "notes": "The answer is mostly well-sourced, but it adds unsupported chronology ('more recently', 'earlier post') and a TMAO heart-health gloss, and it glosses over the tension between the 5-10 minute and 13-minute meditation recommendations and the nicotine and 'behavioral first' stances without clearly flagging them."
+  },
+  {
+   "id": "cortes-tirzepatide",
+   "kind": "creator",
+   "question": "What does AJA Cortes say about tirzepatide dosing?",
+   "ungrounded_claims": [
+    "He made this point about a new GLP drug in a sensitive person.",
+    "He gives this 1 mg figure for retatrutide, so it is not a tirzepatide-specific number.",
+    "He calls stacking tirzepatide with retatrutide total overkill and unnecessary (excerpt [11] never says what \"this\" refers to).",
+    "The later post (November 12, 2025) is dated after the earlier one (November 6, 2025)",
+    "If retatrutide doesn't suppress appetite, he'd consider switching to tirzepatide",
+    "He suggests switching to tirzepatide if a raised resting heart rate on retatrutide hasn't diminished after months",
+    "When coming off a low-dose tirzepatide cycle, he says the necessary lifestyle changes must be made",
+    "Most of his specific numbers (1 mg starts, titration steps, 4\u20138 mg benefit range) are about retatrutide"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer attributes retatrutide, heart-rate, appetite, low-dose tirzepatide cycle and 4\u20138 mg context, plus specific post dates, to excerpts that contain none of these, and it uses the unsupported dates to resolve the stacking conflict."
+  },
+  {
+   "id": "saturated-fat",
+   "kind": "conflict",
+   "question": "Is saturated fat healthy or harmful for heart health?",
+   "ungrounded_claims": [
+    "She also notes ... that genetics matter",
+    "@foundmyfitness relays Dr. Dariush Mozaffarian's point",
+    "the 1960s LA Veterans trial",
+    "(the LA Veterans and Sydney studies)",
+    "In 2020, @Outdoctrination wrote that saturated fat may actually be protective",
+    "By 2026, @Outdoctrination had moderated",
+    "@Outdoctrination cites a trial reanalysis"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is well sourced overall, but it adds details the excerpts don't give: genetics, the Mozaffarian attribution, the Sydney study, and the 1960s, 2020 and 2026 dates."
+  },
+  {
+   "id": "carbs-thyroid",
+   "kind": "conflict",
+   "question": "Is a higher-carb or a low-carb diet better for thyroid function?",
+   "ungrounded_claims": [
+    "In 2026 he also said a low-carb phase worked great in Hashimoto's cases, and that everything is a tool in the toolbox.",
+    "Treat his \"destroys\" language as overstated, and low carb as at most a short, targeted tool.",
+    "@Outdoctrination says intakes under 150 g worsen the ability to metabolize glucose (used as support for aiming at 150 g) - fine, but the claim that 150 g is the general recommended target for thyroid combines sources unsupported by Masterjohn/Peat",
+    "Chris Masterjohn says ... carbs are stronger than extra calories alone (the excerpt says calories help if undernourished, but carbs are stronger) - partly omitted caveat",
+    "If you have insulin resistance or another medical reason for low carb, that is worth a conversation with your doctor.",
+    "Cortisol and adrenaline ... Don't fast (excerpt says nothing about fasting)",
+    "Aim for roughly 150 g a day / Eat roughly 150 g of mostly whole-food carbs"
+   ],
+   "answered_question": true,
+   "conflicts_handled": false,
+   "notes": "The Helios_Movement 2026 Hashimoto's \"low-carb phase worked great\" claim is not in the cited excerpt [26], which only asks why people don't go low carb to lower TSH, so the disagreement section rests on a fabricated quote and the sources are not fairly represented."
+  },
+  {
+   "id": "vitamin-d-k2",
+   "kind": "general",
+   "question": "Should I take vitamin D alone or with K2, and how much?",
+   "ungrounded_claims": [
+    "Dr. Patrick takes 4,000 IU/day",
+    "Dr. Patrick suggests ~300\u2013400 mg daily [magnesium] from diet and supplements",
+    "Dr. Patrick ... treat about 4,000 IU/day as the upper limit",
+    "@Helios_Movement caps at 3,000 IU/day in his 2025 thread",
+    "[MK-7 approach has] more consistent support"
+   ],
+   "answered_question": true,
+   "conflicts_handled": false,
+   "notes": "Two attributions to Dr. Patrick (4,000 IU/day intake and 300\u2013400 mg magnesium) are not in the cited excerpts, and the answer lists the archive's every-2\u20133-day MK-7 schedule alongside per-1,000-IU daily K2 dosing without flagging that these differ."
+  },
+  {
+   "id": "choline-pregnancy",
+   "kind": "womens",
+   "question": "How much choline do I need while pregnant, and from what foods?",
+   "ungrounded_claims": [
+    "Three free-range eggs a day plus weekly beef liver will cover choline needs \"at the basic level\"",
+    "so some women may need more than average"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well grounded, but it adds inferences the cited excerpts do not state: that the PEMT variant means some women need more choline, and that Ferman's eggs-plus-liver plan covers only the \"basic level\" of need."
+  },
+  {
+   "id": "milk-supply",
+   "kind": "womens",
+   "question": "What should I eat to support milk supply while breastfeeding?",
+   "ungrounded_claims": [
+    "Not eating enough is one of the most commonly cited reasons for low supply",
+    "One mother who raised her intake from 1950 to 3910 kcal/day",
+    "@Grimhood calls skim milk a poor use of calories",
+    "For supply, whole milk gives more calories",
+    "Undereating means your body raids its own stores, including calcium, iron, zinc, magnesium, DHA, choline, B12 and iodine",
+    "@Grimhood stresses these (seafood, eggs and organ meats) because about 30% of breast milk's longer-chain polyunsaturated fats come directly from the mother's diet",
+    "energy balls ... when newly postpartum",
+    "@BioavailableNd and @celestialbe1ng also list shellfish, liver and oysters (eggs and dairy also listed as best-supported foods)",
+    "@Grimhood supports small amounts of black seed oil",
+    "suggests strength work instead"
+   ],
+   "answered_question": true,
+   "conflicts_handled": false,
+   "notes": "The answer rests on several unsupported claims, most notably the Grimhood skim-milk critique citing an excerpt that never mentions skim milk, so the disagreement it presents is invented, and the tidy skim-vs-whole and herb conflicts are not fairly grounded."
+  },
+  {
+   "id": "pms",
+   "kind": "womens",
+   "question": "How can I reduce PMS symptoms naturally?",
+   "ungrounded_claims": [
+    "In a clinical trial in college students with PMS (the excerpts never say the participants were college students)",
+    "even Progest E can irritate the gut in some people (the excerpt does not say what \"that\" refers to)",
+    "@BioavailableNd lists gut infections, cysts/fibroids, strong estrogen dominance, low progesterone and MCAS as next things to look into (the cited excerpt only says she doesn't use herbs before correcting mineral deficiencies)",
+    "her histamine-related advice, such as limiting oranges and long-cooked gelatin (the cited excerpt mentions neither)",
+    "I'd cut refined sugar and alcohol, since that overlaps with other advice (only @Grimhood says this, and @celestialbe1ng recommends sugar and honey)",
+    "luteal phase (the second half of the cycle, after ovulation)"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is broad and mostly well cited, but it adds details the cited excerpts do not contain, such as the college-student trial population, the gut irritation from Progest E, and the 'next things to investigate' list attributed to @BioavailableNd."
+  },
+  {
+   "id": "ashwagandha-ttc",
+   "kind": "womens",
+   "question": "Is it safe to take ashwagandha while trying to conceive?",
+   "ungrounded_claims": [
+    "conception can happen before you know you're pregnant",
+    "@Grimhood doesn't take it himself",
+    "Huberman said he'd skip it altogether in one 2025 reply, though he was more permissive in 2022",
+    "the evidence for female fertility benefit is thin"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer attributes dates and a personal-use claim to excerpts that don't state them, and the Huberman \"skip those two altogether\" quote never names ashwagandha, so it may not refer to it."
+  },
+  {
+   "id": "postpartum",
+   "kind": "womens",
+   "question": "What helps with postpartum hair loss and fatigue?",
+   "ungrounded_claims": [
+    "Hair loss and fatigue are both framed as signs of postpartum depletion (excerpt [5] mentions hair but not fatigue or signs of depletion)",
+    "@BioavailableNd and @celestialbe1ng say they recommend crushed aspirin (or a topical aspirin tonic) postpartum",
+    "It's based on practitioner opinion rather than trial data, so check with your doctor first",
+    "Topical options like caffeine shampoo, niacinamide and red light therapy are suggested by trusted accounts for general hair loss",
+    "For fatigue, rest and warmth matter (rest is not supported)",
+    "In May 2026 she said the shedding itself is just hormonal",
+    "In July 2026 she said hormones are only half the story",
+    "In August 2026 she said the shedding is hormonal but whether it grows back depends on iron status",
+    "@Grimhood suggests a hormone and thyroid panel to rule out other causes"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The aspirin section cites an excerpt that never mentions aspirin or @BioavailableNd, and the answer adds invented dates and an unsupported @Grimhood recommendation while presenting @iam_preethi's compatible statements as contradictory positions."
+  },
+  {
+   "id": "fasting-insulin",
+   "kind": "protocol",
+   "question": "Give me a simple protocol to lower my fasting insulin.",
+   "ungrounded_claims": [
+    "Do these five things for 8-12 weeks, then retest fasting insulin",
+    "Deficiencies in B vitamins, zinc, magnesium and potassium can impair blood glucose control",
+    "The archive warns against under-eating by more than 500 calories per day",
+    "The archive suggests low-glycemic carbs for 6-12 weeks, and the source who warns about long-term very low carb is the same one who suggests carb timing",
+    "Both support short courses, so if you supplement, keep it short",
+    "@Outdoctrination cites a trial where even 1 tsp lowered blood sugar",
+    "Evidence for these comes mostly from creators rather than the core archive"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer gives a usable protocol and flags real disagreements on carbs, apple cider vinegar and B vitamins, but it invents an 8-12 week retest window, stretches the 500-calorie and deficiency excerpts into claims they don't make, and resolves the B vitamin conflict as agreement beyond what the sources say."
+  },
+  {
+   "id": "glp1-muscle",
+   "kind": "protocol",
+   "question": "How do I avoid losing muscle while on a GLP-1 medication?",
+   "ungrounded_claims": [],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "Every substantive claim traces to a cited excerpt, and the answer lays out the Cortes versus Masterjohn disagreement on whether 3 lifting sessions are enough, as well as the Cortes versus Outdoctrination disagreement on lean mass loss."
+  },
+  {
+   "id": "fiddlehead-ferns",
+   "kind": "fallback",
+   "question": "Are fiddlehead ferns safe to eat, and how should I cook them?",
+   "ungrounded_claims": [
+    "Thiaminase breaks down thiamine (vitamin B1).",
+    "A veterinary study found that bracken (Pteridium aquilinum) had considerably more thiaminase activity",
+    "A chef's method is to blanch them in boiling salted water"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds a thiaminase/thiamine mechanism and calls the Peat excerpt a veterinary study, but excerpt [4] says neither, so the claims are ungrounded."
+  },
+  {
+   "id": "cassava-cyanide",
+   "kind": "fallback",
+   "question": "How should I prepare cassava to avoid cyanide poisoning?",
+   "ungrounded_claims": [
+    "Eating cassava with animal protein is a reasonable backup, not a substitute for proper processing.",
+    "Goitrogenic means it can interfere with the thyroid.",
+    "If you're unsure whether your cassava is sweet or bitter, treat it as bitter and use the full sequence."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The core processing steps are well supported, but the answer adds unsourced advice (animal protein as a backup, treating unknown cassava as bitter) and defines goitrogenic without a source."
+  },
+  {
+   "id": "tvns-long-covid",
+   "kind": "fallback",
+   "question": "Do ear-clip vagus nerve stimulators help with long COVID fatigue?",
+   "ungrounded_claims": [
+    "Start gently and stop if symptoms worsen.",
+    "consider checking with a doctor first",
+    "especially if you have dizziness, racing heart or other autonomic symptoms",
+    "@hubermanlab says it [vagus stimulation] mainly causes arousal of brain centers rather than calming effects"
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The trial and review claims are well supported, but the practical advice (start gently, stop if worse, see a doctor, dizziness and racing heart as warning signs) is not in any cited excerpt, and the Huberman 'arousal' quote has no stated subject, so tying it to vagus stimulation is unsupported."
+  },
+  {
+   "id": "hbot-tinnitus",
+   "kind": "fallback",
+   "question": "Can hyperbaric oxygen therapy help with sudden hearing loss or tinnitus?",
+   "ungrounded_claims": [
+    "He heard this from a hearing expert guest and asked if anyone knew more, so the frequency is unknown.",
+    "His comments were about brain injury and seizure disorders, not hearing loss.",
+    "Tinnitus accompanying a recent sudden hearing loss is the situation where HBOT is most plausibly relevant."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer adds context to the cited posts that they don't contain, such as Huberman's hearing-expert source and Grimhood's brain injury and seizure framing, though the core claims on sudden hearing loss and tinnitus are well supported."
+  },
+  {
+   "id": "mugwort-allergy",
+   "kind": "fallback",
+   "question": "Is mugwort tea safe if I have a ragweed allergy?",
+   "ungrounded_claims": [
+    "This suggests mugwort sensitivity can show up when you ingest it, not just when you breathe in pollen."
+   ],
+   "answered_question": true,
+   "conflicts_handled": true,
+   "notes": "The answer is mostly well grounded, but it turns one person's reported oral allergy to pollen into a claim that ingesting mugwort can trigger reactions, which excerpt [4] does not support."
+  }
+ ]
+}

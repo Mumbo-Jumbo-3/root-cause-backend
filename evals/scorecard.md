@@ -25,7 +25,62 @@ uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-dev -
 uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-heldout --split heldout --workers 1 --save-evidence
 ```
 
-## Current baseline: `titles-v1`
+## Current baseline: `baseline-dev` & `baseline-heldout` (2026-12-29)
+
+`f9a8c73` (Data Hub `10a0e09`, migration `20261229_01` drained to `dirty_conversations = 0`),
+serial `--workers 1 --save-evidence` (`seed-oils` and `glp1-muscle` rerun cleanly on `f9a8c73`
+after a local internet drop during the initial pass). Committed under `evals/results/`
+(`baseline-dev.jsonl`, `baseline-heldout.jsonl`, plus `__evidence.jsonl` and `__audit.json`).
+
+**Invariants & latency** (`trusted_x_eval.py summary`):
+
+| Metric | `dev` (all 35) | `dev` (30 non-fallback) | `dev` (5 fallback) | `heldout` (15) |
+| ------ | ----: | ----: | ----: | ----: |
+| Answered | 35/35 | 30/30 | 5/5 | 15/15 |
+| Citations off creator's words (must be 0) | 0 | 0 | 0 | 0 |
+| Duplicates | 0 | 0 | 0 | 0 |
+| Seconds, mean / p90 | 28.0 / 46.5 | 25.1 / 31.5 | 45.0 / 51.6 | 29.5 / 43.1 |
+| TTFT seconds, mean / p90 | 17.42 / 38.44 | 13.79 / 19.78 | 39.23 / 44.32 | 18.44 / 32.65 |
+| Upstream cost / question (total) | $0.124 ($4.33) | $0.110 ($3.29) | $0.208 ($1.04) | $0.126 ($1.89) |
+| Gate paths (`fast_pass` / `judge`) | 12 / 23 | 12 / 18 | 0 / 5 | 4 / 11 |
+| Grok fallback ran | 6/35 (17.1%) | 1/30 (3.3%) | 5/5 (100%) | 2/15 (13.3%) |
+| Uncited sentence rate | 0.330 | 0.294 | 0.546 | 0.337 |
+| Vague attributions | 8 in 7 | 8 in 7 | 0 in 0 | 4 in 4 |
+| Words, median / mean | 571 / 566.5 | 596.5 / 602.4 | 300 / 351.6 | 617 / 599.7 |
+| X citations / creators credited | 17.9 / 4.26 | 20.4 / 4.67 | 3.0 / 1.80 | 19.1 / 4.73 |
+| Trusted posts / creators / top share | 41.3 / 6.11 / 0.52 | 41.8 / 6.07 / 0.53 | 38.0 / 6.40 / 0.47 | 42.5 / 6.80 / 0.52 |
+
+**Stage latency & cost breakdown** (all attempts, skipped excluded; `baseline-dev` / `baseline-heldout`):
+
+| Stage / sub-stage | `dev` mean / p90 ms (n) | `dev` cost / q | `heldout` mean / p90 ms (n) | `heldout` cost / q |
+| ----------------- | ----: | ----: | ----: | ----: |
+| `classify_womens_health` | 1036 / 1258 (35) | $0.0002 (0.1%) | 985 / 1089 (15) | $0.0002 (0.1%) |
+| ↳ `embed_prewarm` | 191 / 252 (35) | — | 150 / 160 (15) | — |
+| `rag_retrieve_base` | 580 / 546 (35) | — | 684 / 619 (15) | — |
+| `rag_retrieve_enrich` | 947 / 911 (35) | — | 966 / 905 (15) | — |
+| `rag_merge` | 201 / 285 (35) | $0.0003 (0.3%) | 169 / 199 (15) | $0.0003 (0.3%) |
+| `trusted_search` | 4813 / 6023 (35) | $0.0089 (7.2%) | 4550 / 5809 (15) | $0.0082 (6.5%) |
+| ↳ `data_hub_rtt` / `data_hub_server` | 2469 / 3801 · 2248 / 3609 (35) | — | 2308 / 3068 · 2092 / 2826 (15) | — |
+| ↳ `dh_vector` / `dh_keyword` / `dh_load` | 1902 / 64 / 263 mean (35) | — | 1786 / 49 / 239 mean (15) | — |
+| ↳ `rerank` | 251 / 335 (35) | — | 249 / 320 (15) | — |
+| ↳ `replies` (`read` / `confirm`) | 2090 / 3091 (1128 n=35 / 1464 n=23) | — | 1991 / 3098 (1160 n=15 / 1245 n=10) | — |
+| `womens_health_search` | 4292 / 5606 (5) | $0.0008 (0.7%) | 4356 / 5244 (3) | $0.0013 (1.0%) |
+| `sufficiency_gate` | 1541 / 2816 (35) | $0.0181 (14.6%) | 1566 / 2654 (15) | $0.0197 (15.6%) |
+| `unrestricted_grok_search` | 25538 / 32875 (6) | $0.0240 (19.4%) | 38474 / 52647 (2) | $0.0231 (18.2%) |
+| `claude_synthesize` | 15946 / 23186 (35) | $0.0713 (57.7%) | 16979 / 26139 (15) | $0.0737 (58.3%) |
+
+**Audit** (`trusted_x_eval.py audit`, `claude-sonnet-5-5`, 2026-12-29):
+
+| Metric | `dev` (all 35) | `dev` (30 non-fallback) | `dev` (5 fallback) | `heldout` (15) |
+| ------ | ----: | ----: | ----: | ----: |
+| Answered the question | 1.00 | 1.00 | 1.00 | 1.00 |
+| Conflicts handled | 0.886 | 0.867 | 1.00 | 0.867 |
+| Conflict fails | `huberman-focus`, `carbs-thyroid`, `vitamin-d-k2`, `milk-supply` | same 4 | none | `raw-milk`, `cortes-trt-fertility` |
+| Zero ungrounded claims | 0.029 | 0.033 | 0.00 | 0.00 |
+| Ungrounded claims, total / mean | 184 / 5.26 | 170 / 5.67 | 14 / 2.80 | 63 / 4.20 |
+| Worst | `nad` 10, `milk-supply` 10, `red-light` 9, `bpc-157` 9, `postpartum` 9 | same 5 | `tvns-long-covid` 4, `fiddlehead-ferns` 3, `cassava-cyanide` 3, `hbot-tinnitus` 3, `mugwort-allergy` 1 | `jet-lag-east` 13, `eggs-cholesterol` 7, `tongkat-ali` 7, `blood-pressure` 5, `omega3-dose` 4 |
+
+## Previous baseline: `titles-v1`
 
 `cd8a216` (agent as at `27a6e7d`; `glp1-muscle` rerun on `6ef94e8`), 30 dev questions, all
 citations titled. File: [`results/titles-v1.jsonl`](results/titles-v1.jsonl).
