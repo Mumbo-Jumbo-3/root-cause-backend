@@ -214,6 +214,16 @@ def test_a_reply_is_not_scored_on_the_creators_own_earlier_posts():
     assert _rerank_document({**hit, "context": "cut-off text"}).endswith("\n\ncut-off text")
 
 
+def test_empty_own_text_never_falls_back_to_raw_content():
+    hit = {
+        **_hit(1, handle="Grimhood", content="[Quoting @stranger]: Stranger claim."),
+        "own_text": "",
+        "context": "[Quoting @stranger]: Stranger claim.",
+    }
+    assert "Stranger claim" not in hit_to_finding(hit)["posts"][0]["text"]
+    assert _rerank_document(hit).startswith("@Grimhood (2026-03-15): \n\n[Quoting @stranger]")
+
+
 def test_other_peoples_words_never_leave_an_unread_reply():
     hit = {
         **_hit(1, handle="Grimhood", user_id="1706137237"),

@@ -73,7 +73,8 @@ def _scope(scope: str, settings: Settings) -> tuple[list[str], int]:
 
 
 def _text(hit: dict) -> str:
-    return str(hit.get("own_text") or hit.get("content") or "")
+    raw = hit["own_text"] if "own_text" in hit else (hit.get("content") or "")
+    return str(raw or "")
 
 
 def _handle(hit: dict) -> str:

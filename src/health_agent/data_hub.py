@@ -106,7 +106,7 @@ def _rerank_document(hit: dict) -> str:
     The creator's own earlier posts are left out: they are hits themselves, and would lift
     a reply like "how is it impossible?" into a slot on words it can't be cited for.
     """
-    own = str(hit.get("own_text") or hit.get("content") or "")[:MAX_POST_CHARS]
+    own = str(hit["own_text"] if "own_text" in hit else (hit.get("content") or ""))[:MAX_POST_CHARS]
     text = f"@{hit.get('author_handle', '')} ({_date_prefix(hit.get('published_at'))}): {own}"
     context = others_context(hit)
     if context:
@@ -163,7 +163,8 @@ def hit_to_finding(hit: dict, reading: ReplyReading | None = None) -> dict[str, 
     """
     handle = str(hit.get("author_handle") or "").strip()
     url = str(hit.get("canonical_url") or "").strip()
-    content = str(hit.get("own_text") or hit.get("content") or "").strip()[:MAX_POST_CHARS]
+    raw_own = hit["own_text"] if "own_text" in hit else (hit.get("content") or "")
+    content = str(raw_own or "").strip()[:MAX_POST_CHARS]
     if reading and reading.backs:
         content = f"[Agreeing with {reading.backs_author}: “{reading.backs}”] {content}"
     notes = [f"Responding to: {reading.about}"] if reading and reading.about else []

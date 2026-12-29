@@ -136,7 +136,8 @@ def _backed_claim(output: _ReaderOutput, hit: dict) -> tuple[str, str]:
 
 
 def _own_text(hit: dict) -> str:
-    return str(hit.get("own_text") or hit.get("content") or "")
+    raw = hit["own_text"] if "own_text" in hit else (hit.get("content") or "")
+    return str(raw or "")
 
 
 def _prompt(hit: dict) -> str:
