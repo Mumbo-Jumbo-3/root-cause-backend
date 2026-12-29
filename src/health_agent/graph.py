@@ -72,6 +72,11 @@ FAST_GATE_MIN_STRONG_DOCS = 3
 FAST_GATE_STRONG_SCORE = 0.65
 FAST_GATE_MIN_FINDINGS = 2
 FAST_GATE_STRONG_POST_SCORE = 0.50
+# Trusted X alone carries the gate when its top posts are all on topic. In the frozen
+# 2026-12-29 baselines no true fallback had more than one post at >=0.70 and no
+# judge-rejected question more than two, while most in-corpus questions had dozens.
+FAST_GATE_X_STRONG_SCORE = 0.70
+FAST_GATE_X_MIN_STRONG_POSTS = 5
 
 SYNTHESIS_FALLBACK_TEXT = (
     "I wasn't able to assemble a complete answer from the evidence I gathered. "
@@ -177,7 +182,7 @@ def _bounded_history(messages: list) -> list:
 
 
 def _has_strong_evidence(state: AgentState) -> bool:
-    """Skip the LLM judge when every consulted evidence channel is strong."""
+    """Skip the LLM judge when the archive or trusted X alone strongly covers the question."""
     if state.get("trusted_search_status") != STATUS_SUCCESS:
         return False
     if (
@@ -197,6 +202,9 @@ def _has_strong_evidence(state: AgentState) -> bool:
     scored_findings = [
         float(f["score"]) for f in findings if isinstance(f.get("score"), (int, float))
     ]
+    strong_x_posts = sum(1 for score in scored_findings if score >= FAST_GATE_X_STRONG_SCORE)
+    if strong_x_posts >= FAST_GATE_X_MIN_STRONG_POSTS:
+        return True
     if scored_findings:
         strong_posts = sum(1 for score in scored_findings if score >= FAST_GATE_STRONG_POST_SCORE)
         if strong_posts < FAST_GATE_MIN_FINDINGS:

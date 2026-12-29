@@ -1310,6 +1310,51 @@ def test_sufficiency_gate_fast_passes_on_strong_reranked_evidence():
     assert _telemetry(result)["meta"] == {"gate_path": "fast_pass"}
 
 
+def _x_only_gate_state(post_scores):
+    # A weak archive (as for most in-corpus questions), so only trusted X can carry the gate.
+    weak_docs = [
+        Document(page_content=f"chunk {i}", metadata={"source_path": f"doc_{i}.md", "relevance_score": 0.45})
+        for i in range(2)
+    ]
+    return {
+        **_base_gate_state(
+            trusted_status=STATUS_SUCCESS,
+            base_status=STATUS_SUCCESS,
+            enrich_status=STATUS_SUCCESS,
+        ),
+        "is_womens_health": False,
+        "merged_rag_docs": weak_docs,
+        "trusted_search_findings": [
+            _dh_finding(text=f"post {i}", url=f"https://x.com/a/status/{i}", score=score)
+            for i, score in enumerate(post_scores)
+        ],
+    }
+
+
+def test_sufficiency_gate_fast_passes_on_strong_trusted_posts_alone():
+    tracked_judge = _make_tracked_json_model({"sufficient": False, "reason": "should not run"})
+    fn = _get_node_func("sufficiency_gate", judge=tracked_judge)
+
+    result = fn(_x_only_gate_state([0.9, 0.85, 0.8, 0.75, 0.70, 0.4]))
+
+    assert tracked_judge.invoke.call_count == 0
+    assert result["sufficient"] is True
+    assert result["unrestricted_search_status"] == STATUS_SKIPPED
+    assert _telemetry(result)["meta"] == {"gate_path": "fast_pass"}
+
+
+def test_sufficiency_gate_judges_when_too_few_trusted_posts_are_strong():
+    # The true fallbacks in the frozen baselines had at most one post at >=0.70.
+    tracked_judge = _make_tracked_json_model({"sufficient": False, "reason": "off topic"})
+    fn = _get_node_func("sufficiency_gate", judge=tracked_judge)
+
+    result = fn(_x_only_gate_state([0.9, 0.85, 0.8, 0.75, 0.69] + [0.6] * 30))
+
+    assert tracked_judge.invoke.call_count == 1
+    assert result["sufficient"] is False
+    assert _telemetry(result)["meta"] == {"gate_path": "judge"}
+
+
 def test_sufficiency_gate_does_not_fast_pass_when_womens_health_or_rag_branch_missing():
     strong_docs = [
         Document(
