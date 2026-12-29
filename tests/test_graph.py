@@ -906,6 +906,9 @@ def test_sufficiency_gate_short_circuits_when_trusted_search_errored():
 
     assert result["sufficient"] is False
     assert result["gate_reason"]
+    assert result["trace"][0]["meta"]["path"] == "error"
+    assert result["trace"][0]["detail"]["path"] == "error"
+    assert isinstance(result["trace"][0]["meta"]["duration_ms"], int)
     assert result["trace"][0]["detail"]["reason"] == result["gate_reason"]
     assert tracked_judge.invoke.call_count == 0
 
@@ -924,6 +927,9 @@ def test_sufficiency_gate_short_circuits_when_both_rag_branches_errored():
 
     assert result["sufficient"] is False
     assert result["gate_reason"]
+    assert result["trace"][0]["meta"]["path"] == "error"
+    assert result["trace"][0]["detail"]["path"] == "error"
+    assert isinstance(result["trace"][0]["meta"]["duration_ms"], int)
     assert result["trace"][0]["detail"]["reason"] == result["gate_reason"]
     assert tracked_judge.invoke.call_count == 0
 
@@ -978,14 +984,19 @@ def test_sufficiency_gate_insufficient_does_not_pre_set_skip_fields():
     assert result["sufficient"] is False
     assert "unrestricted_search_status" not in result
     assert result["gate_reason"] == "thin evidence"
-    assert result["trace"] == [
-        {
-            "phase": "gate",
-            "status": "completed",
-            "meta": {"sufficient": False},
-            "detail": {"sufficient": False, "reason": "thin evidence"},
-        }
-    ]
+    assert len(result["trace"]) == 1
+    event = result["trace"][0]
+    assert event["phase"] == "gate"
+    assert event["status"] == "completed"
+    assert event["meta"]["sufficient"] is False
+    assert event["meta"]["path"] == "judge"
+    assert isinstance(event["meta"]["duration_ms"], int)
+    assert event["meta"]["duration_ms"] >= 0
+    assert event["detail"] == {
+        "sufficient": False,
+        "path": "judge",
+        "reason": "thin evidence",
+    }
 
 
 def test_rag_retrieve_enrich_skips_when_only_original_query():
@@ -1293,6 +1304,9 @@ def test_sufficiency_gate_fast_passes_on_strong_reranked_evidence():
     assert tracked_judge.invoke.call_count == 0
     assert result["sufficient"] is True
     assert result["unrestricted_search_status"] == STATUS_SKIPPED
+    assert result["trace"][0]["meta"]["path"] == "fast_pass"
+    assert result["trace"][0]["detail"]["path"] == "fast_pass"
+    assert isinstance(result["trace"][0]["meta"]["duration_ms"], int)
 
 
 def test_sufficiency_gate_does_not_fast_pass_when_womens_health_or_rag_branch_missing():
@@ -1521,3 +1535,56 @@ def test_classifier_parsing_error_meters_usage_and_falls_back_to_research():
             "usage": usage,
         }
     ]
+
+
+def test_trusted_and_womens_health_search_propagate_data_hub_took_ms_and_duration_ms():
+    def fake_search(question, *, stats=None, **kwargs):
+        if stats is not None:
+            stats["data_hub_took_ms"] = 123
+        return [_dh_finding()]
+
+    trusted_fn = _get_node_func("trusted_search")
+    wh_fn = _get_node_func("womens_health_search")
+    with patch("health_agent.graph.search_trusted_posts", side_effect=fake_search):
+        trusted_res = trusted_fn(
+            {"messages": [HumanMessage(content="magnesium")], "trusted_refined_queries": ["magnesium"]}
+        )
+        wh_res = wh_fn(
+            {
+                "messages": [HumanMessage(content="pregnancy")],
+                "is_womens_health": True,
+                "trusted_refined_queries": ["pregnancy"],
+            }
+        )
+
+    for res in (trusted_res, wh_res):
+        meta = res["trace"][0]["meta"]
+        assert meta["data_hub_took_ms"] == 123
+        assert isinstance(meta["duration_ms"], int) and meta["duration_ms"] >= 0
+
+
+def test_full_graph_run_records_duration_ms_and_gate_path_on_every_phase():
+    graph = _build_graph(
+        judge=_make_json_model({"sufficient": True, "reason": "covered"}),
+        claude=_make_claude_model(),
+    )
+    patches = _patched_rag()
+    with patches[0], patches[1], patches[2]:
+        result = graph.invoke({"messages": [HumanMessage(content="magnesium for sleep?")]})
+
+    events = result["messages"][-1].additional_kwargs["research_trace"]["events"]
+    phases = {e["phase"]: e for e in events}
+    assert {
+        "classify_womens_health",
+        "trusted_search",
+        "womens_health_search",
+        "rag_base",
+        "rag_enrich",
+        "rag_merge",
+        "gate",
+        "synthesize",
+    } <= set(phases)
+    for event in events:
+        assert isinstance(event["meta"]["duration_ms"], int)
+        assert event["meta"]["duration_ms"] >= 0
+    assert phases["gate"]["meta"]["path"] == "judge"

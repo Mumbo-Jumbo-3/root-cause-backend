@@ -240,8 +240,13 @@ def phase_event(
     status: str,
     meta: dict[str, object] | None = None,
     detail: dict[str, object] | None = None,
+    *,
+    duration_ms: int | None = None,
 ) -> dict[str, object]:
-    event: dict[str, object] = {"phase": phase, "status": status, "meta": meta or {}}
+    event_meta = dict(meta or {})
+    if duration_ms is not None:
+        event_meta["duration_ms"] = duration_ms
+    event: dict[str, object] = {"phase": phase, "status": status, "meta": event_meta}
     if detail is not None:
         event["detail"] = detail
     return event

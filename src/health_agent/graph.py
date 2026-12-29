@@ -8,6 +8,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Overwrite
 from pydantic import BaseModel, Field, field_validator
 
 from health_agent.attribution import citation_weights, cited_sources, inline_citations
@@ -29,7 +30,6 @@ from health_agent.rag.retriever import (
 )
 from health_agent.state import AgentState
 from health_agent.trace import (
-    TRACE_RESET,
     TRACE_VERSION,
     cited_text_and_citations,
     doc_id,
@@ -73,8 +73,17 @@ SYNTHESIS_FALLBACK_TEXT = (
 )
 
 
+def _elapsed_ms(started: float) -> int:
+    return int(round((time.perf_counter() - started) * 1000))
+
+
 def _emit_phase(
-    phase: str, status: str, meta: dict | None = None, detail: dict | None = None
+    phase: str,
+    status: str,
+    meta: dict | None = None,
+    detail: dict | None = None,
+    *,
+    duration_ms: int | None = None,
 ) -> None:
     """Emit a phase lifecycle event to the LangGraph custom stream writer.
 
@@ -89,15 +98,25 @@ def _emit_phase(
     if writer is None:
         return
     try:
-        writer({"kind": "phase", **phase_event(phase, status, meta, detail)})
+        writer(
+            {"kind": "phase", **phase_event(phase, status, meta, detail, duration_ms=duration_ms)}
+        )
     except Exception:
         logger.debug("stream writer dropped phase event", exc_info=True)
 
 
-def _complete_phase(phase: str, meta: dict, detail: dict | None = None) -> dict:
+def _complete_phase(
+    phase: str,
+    meta: dict,
+    detail: dict | None = None,
+    *,
+    started: float | None = None,
+) -> dict:
     """Emit a phase's completed event and return it as an `AgentState.trace` update."""
-    _emit_phase(phase, "completed", meta, detail)
-    return {"trace": [phase_event(phase, "completed", meta, detail)]}
+    duration_ms = _elapsed_ms(started) if started is not None else None
+    event = phase_event(phase, "completed", meta, detail, duration_ms=duration_ms)
+    _emit_phase(phase, "completed", meta, detail, duration_ms=duration_ms)
+    return {"trace": [event]}
 
 
 class SearchFinding(BaseModel):
@@ -352,6 +371,20 @@ def _format_rag_context(docs: list[Document]) -> str:
     return "\n---\n".join(doc.page_content for doc in docs)
 
 
+def build_judge_input(state: AgentState) -> str:
+    """Assemble the exact user message sent to the sufficiency judge."""
+    judge_sections = [
+        f"## User Question\n{state['question']}",
+        f"## Trusted X Findings\n{state['trusted_search_response']}",
+    ]
+    if state.get("womens_health_search_status") == STATUS_SUCCESS:
+        judge_sections.append(
+            f"## Women's-Health X Findings\n{state['womens_health_search_response']}"
+        )
+    judge_sections.append(f"## Retrieved Documents\n{state['rag_context']}")
+    return "\n\n".join(judge_sections)
+
+
 def build_graph(settings: Settings, checkpointer=None):
     unrestricted_grok = get_unrestricted_grok_model(settings)
     claude = get_claude_synthesis_model(settings)
@@ -500,9 +533,10 @@ Decide:
   don't name internal channels or systems."""
 
     def classify_womens_health(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("classify_womens_health", "started")
         turn_start = {
-            "trace": TRACE_RESET, "run_started_at": time.time(),
+            "run_started_at": time.time(),
             "synthesis_ok": False, "creator_weights": [], "answer_sources": [],
             "cited_answer": "",
         }
@@ -553,17 +587,27 @@ Decide:
                 except Exception:
                     logger.debug("Pre-warming query embeddings failed; retrieval nodes will retry", exc_info=True)
 
+            classify_meta = {
+                "status": STATUS_SUCCESS,
+                "is_womens_health": result.is_womens_health,
+                "route": route,
+            }
+            duration_ms = _elapsed_ms(started)
             _emit_phase(
-                "classify_womens_health",
-                "completed",
-                {
-                    "status": STATUS_SUCCESS,
-                    "is_womens_health": result.is_womens_health,
-                    "route": route,
-                },
+                "classify_womens_health", "completed", classify_meta, duration_ms=duration_ms
             )
             update: dict = {
                 **turn_start,
+                "trace": Overwrite(
+                    [
+                        phase_event(
+                            "classify_womens_health",
+                            "completed",
+                            classify_meta,
+                            duration_ms=duration_ms,
+                        )
+                    ]
+                ),
                 "is_womens_health": result.is_womens_health,
                 "question": question,
                 "route": route,
@@ -598,13 +642,27 @@ Decide:
             return update
         except Exception:
             logger.exception("Question classifier failed; researching the message as written")
+            classify_meta = {
+                "status": STATUS_ERROR,
+                "is_womens_health": False,
+                "route": ROUTE_RESEARCH,
+            }
+            duration_ms = _elapsed_ms(started)
             _emit_phase(
-                "classify_womens_health",
-                "completed",
-                {"status": STATUS_ERROR, "is_womens_health": False, "route": ROUTE_RESEARCH},
+                "classify_womens_health", "completed", classify_meta, duration_ms=duration_ms
             )
             return {
                 **turn_start,
+                "trace": Overwrite(
+                    [
+                        phase_event(
+                            "classify_womens_health",
+                            "completed",
+                            classify_meta,
+                            duration_ms=duration_ms,
+                        )
+                    ]
+                ),
                 "is_womens_health": False,
                 "question": latest,
                 "route": ROUTE_RESEARCH,
@@ -613,9 +671,12 @@ Decide:
             }
 
     def womens_health_search(state: AgentState):
+        started = time.perf_counter()
         if not state.get("is_womens_health"):
             return {
-                **_complete_phase("womens_health_search", {"status": STATUS_SKIPPED}),
+                **_complete_phase(
+                    "womens_health_search", {"status": STATUS_SKIPPED}, started=started
+                ),
                 "womens_health_search_findings": [],
                 "womens_health_search_response": "",
                 "womens_health_search_status": STATUS_SKIPPED,
@@ -625,6 +686,7 @@ Decide:
         question = state["question"]
         search_queries = state.get("trusted_refined_queries") or [question]
         target_handles = state.get("target_handles") or []
+        dh_stats: dict[str, object] = {}
 
         try:
             findings = search_trusted_posts(
@@ -634,14 +696,19 @@ Decide:
                 target_handles=target_handles,
                 settings=settings,
                 max_posts=settings.data_hub_womens_health_max_posts,
+                stats=dh_stats,
             )
             cleaned_response = format_posts_for_judge(findings)
             status = _findings_status(findings)
+            meta: dict[str, object] = {"status": status, "posts": len(findings)}
+            if "data_hub_took_ms" in dh_stats:
+                meta["data_hub_took_ms"] = dh_stats["data_hub_took_ms"]
             return {
                 **_complete_phase(
                     "womens_health_search",
-                    {"status": status, "posts": len(findings)},
+                    meta,
                     findings_detail(findings, "x-womens"),
+                    started=started,
                 ),
                 "womens_health_search_findings": findings,
                 "womens_health_search_response": cleaned_response,
@@ -649,18 +716,23 @@ Decide:
             }
         except Exception:
             logger.exception("Women's-health Data Hub search failed")
+            meta = {"status": STATUS_ERROR}
+            if "data_hub_took_ms" in dh_stats:
+                meta["data_hub_took_ms"] = dh_stats["data_hub_took_ms"]
             return {
-                **_complete_phase("womens_health_search", {"status": STATUS_ERROR}),
+                **_complete_phase("womens_health_search", meta, started=started),
                 "womens_health_search_findings": [],
                 "womens_health_search_response": "[]",
                 "womens_health_search_status": STATUS_ERROR,
             }
 
     def trusted_search(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("trusted_search", "started")
         question = state["question"]
         search_queries = state.get("trusted_refined_queries") or [question]
         target_handles = state.get("target_handles") or []
+        dh_stats: dict[str, object] = {}
 
         try:
             findings = search_trusted_posts(
@@ -670,14 +742,19 @@ Decide:
                 target_handles=target_handles,
                 settings=settings,
                 max_posts=settings.data_hub_trusted_max_posts,
+                stats=dh_stats,
             )
             cleaned_response = format_posts_for_judge(findings)
             status = _findings_status(findings)
+            meta: dict[str, object] = {"status": status, "posts": len(findings)}
+            if "data_hub_took_ms" in dh_stats:
+                meta["data_hub_took_ms"] = dh_stats["data_hub_took_ms"]
             return {
                 **_complete_phase(
                     "trusted_search",
-                    {"status": status, "posts": len(findings)},
+                    meta,
                     findings_detail(findings, "x-trusted", queries=search_queries),
+                    started=started,
                 ),
                 "trusted_search_findings": findings,
                 "trusted_search_response": cleaned_response,
@@ -685,14 +762,18 @@ Decide:
             }
         except Exception:
             logger.exception("Trusted Data Hub search failed")
+            meta = {"status": STATUS_ERROR}
+            if "data_hub_took_ms" in dh_stats:
+                meta["data_hub_took_ms"] = dh_stats["data_hub_took_ms"]
             return {
-                **_complete_phase("trusted_search", {"status": STATUS_ERROR}),
+                **_complete_phase("trusted_search", meta, started=started),
                 "trusted_search_findings": [],
                 "trusted_search_response": "[]",
                 "trusted_search_status": STATUS_ERROR,
             }
 
     def unrestricted_grok_search(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("unrestricted_search", "started")
         question = state["question"]
         search_llm = unrestricted_grok.with_config({"tags": ["nostream"]}).bind(
@@ -735,6 +816,7 @@ Decide:
                     "unrestricted_search",
                     {"status": status, "findings": len(findings), "posts": len(posts)},
                     findings_detail(findings, "x-broad", posts=posts),
+                    started=started,
                 ),
                 "unrestricted_search_findings": findings,
                 "unrestricted_search_response": cleaned_response,
@@ -743,13 +825,14 @@ Decide:
         except Exception:
             logger.exception("Unrestricted Grok search failed")
             return {
-                **_complete_phase("unrestricted_search", {"status": STATUS_ERROR}),
+                **_complete_phase("unrestricted_search", {"status": STATUS_ERROR}, started=started),
                 "unrestricted_search_findings": [],
                 "unrestricted_search_response": "[]",
                 "unrestricted_search_status": STATUS_ERROR,
             }
 
     def rag_retrieve_base(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("rag_base", "started")
         question = state["question"]
         try:
@@ -757,7 +840,10 @@ Decide:
             status = _docs_status(docs)
             return {
                 **_complete_phase(
-                    "rag_base", {"status": status, "docs": len(docs)}, docs_detail(docs)
+                    "rag_base",
+                    {"status": status, "docs": len(docs)},
+                    docs_detail(docs),
+                    started=started,
                 ),
                 "base_rag_docs": docs,
                 "base_rag_status": status,
@@ -765,12 +851,13 @@ Decide:
         except Exception:
             logger.exception("Base RAG retrieval failed")
             return {
-                **_complete_phase("rag_base", {"status": STATUS_ERROR, "docs": 0}),
+                **_complete_phase("rag_base", {"status": STATUS_ERROR, "docs": 0}, started=started),
                 "base_rag_docs": [],
                 "base_rag_status": STATUS_ERROR,
             }
 
     def rag_retrieve_enrich(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("rag_enrich", "started")
         question = state["question"]
         candidate_queries = [
@@ -781,7 +868,9 @@ Decide:
 
         if not candidate_queries:
             return {
-                **_complete_phase("rag_enrich", {"status": STATUS_SKIPPED, "docs": 0}),
+                **_complete_phase(
+                    "rag_enrich", {"status": STATUS_SKIPPED, "docs": 0}, started=started
+                ),
                 "enrich_rag_docs": [],
                 "enrich_rag_status": STATUS_EMPTY,
             }
@@ -796,6 +885,7 @@ Decide:
                     # rag_base runs in this same superstep, so its docs aren't known yet:
                     # carry every doc's text and leave dedup to rag_merge.
                     docs_detail(docs, queries=candidate_queries),
+                    started=started,
                 ),
                 "enrich_rag_docs": docs,
                 "enrich_rag_status": status,
@@ -803,12 +893,15 @@ Decide:
         except Exception:
             logger.exception("Enriched RAG retrieval failed")
             return {
-                **_complete_phase("rag_enrich", {"status": STATUS_ERROR, "docs": 0}),
+                **_complete_phase(
+                    "rag_enrich", {"status": STATUS_ERROR, "docs": 0}, started=started
+                ),
                 "enrich_rag_docs": [],
                 "enrich_rag_status": STATUS_ERROR,
             }
 
     def rag_merge(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("rag_merge", "started")
         question = state["question"]
         try:
@@ -838,6 +931,7 @@ Decide:
                         # Every merged doc came from base or enrich, whose events carry its text.
                         sent_ids=base_ids | enrich_ids,
                     ),
+                    started=started,
                 ),
                 "merged_rag_docs": reranked_docs,
                 "rag_status": rag_status,
@@ -846,13 +940,16 @@ Decide:
         except Exception:
             logger.exception("RAG merge failed")
             return {
-                **_complete_phase("rag_merge", {"status": STATUS_ERROR, "docs": 0}),
+                **_complete_phase(
+                    "rag_merge", {"status": STATUS_ERROR, "docs": 0}, started=started
+                ),
                 "merged_rag_docs": [],
                 "rag_status": STATUS_ERROR,
                 "rag_context": NO_RAG_RESULTS,
             }
 
     def sufficiency_gate(state: AgentState):
+        started = time.perf_counter()
         _emit_phase("gate", "started")
         rag_errored = (
             state["base_rag_status"] == STATUS_ERROR
@@ -863,7 +960,10 @@ Decide:
             reason = "A search step failed, so the search was broadened to cover the gap."
             return {
                 **_complete_phase(
-                    "gate", {"sufficient": False}, {"sufficient": False, "reason": reason}
+                    "gate",
+                    {"sufficient": False, "path": "error"},
+                    {"sufficient": False, "path": "error", "reason": reason},
+                    started=started,
                 ),
                 "sufficient": False,
                 "gate_reason": reason,
@@ -874,7 +974,10 @@ Decide:
             logger.info("Sufficiency gate: strong rerank fast-pass, skipping LLM judge")
             return {
                 **_complete_phase(
-                    "gate", {"sufficient": True}, {"sufficient": True, "reason": reason}
+                    "gate",
+                    {"sufficient": True, "path": "fast_pass"},
+                    {"sufficient": True, "path": "fast_pass", "reason": reason},
+                    started=started,
                 ),
                 "sufficient": True,
                 "gate_reason": reason,
@@ -883,17 +986,7 @@ Decide:
                 "unrestricted_search_status": STATUS_SKIPPED,
             }
 
-        user_question = state["question"]
-        judge_sections = [
-            f"## User Question\n{user_question}",
-            f"## Trusted X Findings\n{state['trusted_search_response']}",
-        ]
-        if state.get("womens_health_search_status") == STATUS_SUCCESS:
-            judge_sections.append(
-                f"## Women's-Health X Findings\n{state['womens_health_search_response']}"
-            )
-        judge_sections.append(f"## Retrieved Documents\n{state['rag_context']}")
-        judge_user = "\n\n".join(judge_sections)
+        judge_user = build_judge_input(state)
         try:
             verdict: SufficiencyVerdict = _invoke_structured(
                 judge,
@@ -914,7 +1007,10 @@ Decide:
 
         gate_update = {
             **_complete_phase(
-                "gate", {"sufficient": sufficient}, {"sufficient": sufficient, "reason": reason}
+                "gate",
+                {"sufficient": sufficient, "path": "judge"},
+                {"sufficient": sufficient, "path": "judge", "reason": reason},
+                started=started,
             ),
             "gate_reason": reason,
         }
@@ -938,6 +1034,7 @@ Decide:
         return "unrestricted_grok_search" if not state["sufficient"] else "claude_synthesize"
 
     def claude_synthesize(state: AgentState):
+        started = time.perf_counter()
         research_elapsed_ms = int(
             (time.time() - state.get("run_started_at", time.time())) * 1000
         )
@@ -1096,8 +1193,10 @@ Decide:
             }
 
         completed = _complete_phase(
-            "synthesize", {"status": STATUS_SUCCESS if synthesis_ok else STATUS_ERROR},
+            "synthesize",
+            {"status": STATUS_SUCCESS if synthesis_ok else STATUS_ERROR},
             {"evidence": evidence_ids},
+            started=started,
         )
         research_trace = {
             "version": TRACE_VERSION,

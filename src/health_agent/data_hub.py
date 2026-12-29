@@ -62,6 +62,7 @@ def fetch_candidates(
     keyword_queries: list[str],
     author_handles: list[str],
     settings: Settings,
+    stats: dict[str, object] | None = None,
 ) -> list[dict]:
     """Call Data Hub's hybrid `/v1/search` endpoint for these creators' posts."""
     base_url = settings.data_hub_url.strip().rstrip("/")
@@ -89,6 +90,9 @@ def fetch_candidates(
     )
     response.raise_for_status()
     body = response.json()
+    took_ms = body.get("took_ms")
+    if stats is not None and isinstance(took_ms, (int, float)) and not isinstance(took_ms, bool):
+        stats["data_hub_took_ms"] = int(round(took_ms))
     if untracked := body.get("untracked_handles"):
         # Configured here but on no Data Hub list, so never synced: add them there.
         logger.warning("Data Hub does not sync these creators: %s", ", ".join(map(str, untracked)))
@@ -243,6 +247,7 @@ def search_trusted_posts(
     target_handles: list[str] | None,
     settings: Settings,
     max_posts: int,
+    stats: dict[str, object] | None = None,
 ) -> list[dict[str, object]]:
     """End-to-end Data Hub search + Voyage rerank returning trace/synthesis-ready findings."""
     author_handles = search_handles(target_handles, allowed_handles)
@@ -255,6 +260,7 @@ def search_trusted_posts(
         keyword_queries=keyword_queries,
         author_handles=author_handles,
         settings=settings,
+        stats=stats,
     )
     ranked = rerank_hits(question, hits, settings, max_posts=max_posts)
     return [hit_to_finding(hit, reading) for hit, reading in read_replies(ranked, settings)]

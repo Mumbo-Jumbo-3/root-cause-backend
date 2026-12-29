@@ -1,7 +1,14 @@
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
-from health_agent.trace import doc_id, doc_info, docs_detail, grok_cited_urls, post_urls
+from health_agent.trace import (
+    doc_id,
+    doc_info,
+    docs_detail,
+    grok_cited_urls,
+    phase_event,
+    post_urls,
+)
 
 
 def test_grok_cited_urls_reads_responses_api_annotations():
@@ -48,3 +55,20 @@ def test_docs_detail_omits_text_already_sent_by_an_earlier_step():
 
     assert [hit["id"] for hit in detail["hits"]] == [doc_id(seen), doc_id(new)]
     assert list(detail["docs"]) == [doc_id(new)]
+
+
+def test_phase_event_attaches_duration_ms_without_mutating_caller_meta():
+    caller_meta = {"status": "success"}
+    event = phase_event("rag_merge", "completed", caller_meta, duration_ms=142)
+
+    assert event == {
+        "phase": "rag_merge",
+        "status": "completed",
+        "meta": {"status": "success", "duration_ms": 142},
+    }
+    assert caller_meta == {"status": "success"}
+    assert phase_event("rag_merge", "started") == {
+        "phase": "rag_merge",
+        "status": "started",
+        "meta": {},
+    }

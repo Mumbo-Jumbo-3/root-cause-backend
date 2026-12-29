@@ -15,6 +15,15 @@ Question sets: `trusted_x_questions.json` (`dev`, 35: the 30 `titles-v1` questio
 `fallback`) is the one prompts are tuned on. `trusted_x_heldout.json` (15, every kind) is only
 run to confirm a change generalises; don't iterate on it.
 
+Serial latency re-baseline commands (use `--workers 1` for uncontended latency + TTFT and
+`--save-evidence` to write `<label>__evidence.jsonl` sidecars for offline gate/synthesis replay):
+
+```bash
+uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-dev --workers 1 --save-evidence
+uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-heldout --split heldout --workers 1 --save-evidence
+uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-fallback --kind fallback --workers 1 --save-evidence
+```
+
 ## Current baseline: `titles-v1`
 
 `cd8a216` (agent as at `27a6e7d`; `glp1-muscle` rerun on `6ef94e8`), 30 dev questions, all

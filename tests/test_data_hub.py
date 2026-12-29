@@ -281,3 +281,37 @@ def test_search_trusted_posts_scopes_target_handles_to_allowed():
     assert captured["author_handles"] == ["LilyNicholsRDN", "iam_preethi"]
     assert len(findings) == 1
     assert findings[0]["posts"][0]["x_user_id"] == "999"
+
+
+def test_fetch_candidates_and_search_trusted_posts_capture_took_ms():
+    clear_embedding_cache()
+    client = MagicMock()
+    client.post.return_value = httpx.Response(
+        200,
+        json={"results": [_hit(1)], "modes": ["vector", "keyword"], "took_ms": 87.6},
+        request=httpx.Request("POST", "https://data-hub.test/v1/search"),
+    )
+    fake_voyage = MagicMock()
+    fake_voyage.embed.return_value = SimpleNamespace(total_tokens=5, embeddings=[[0.1] * 4])
+    fake_voyage.rerank.return_value = SimpleNamespace(
+        total_tokens=10,
+        results=[SimpleNamespace(index=0, relevance_score=0.9)],
+    )
+    stats: dict[str, object] = {}
+    with (
+        patch("health_agent.data_hub._http_client", return_value=client),
+        patch("health_agent.data_hub.voyage_client", return_value=fake_voyage),
+        patch("health_agent.rag.retriever.voyage_client", return_value=fake_voyage),
+    ):
+        findings = search_trusted_posts(
+            "magnesium",
+            allowed_handles=["grimhood"],
+            search_queries=["magnesium"],
+            target_handles=None,
+            settings=_settings(),
+            max_posts=5,
+            stats=stats,
+        )
+
+    assert len(findings) == 1
+    assert stats == {"data_hub_took_ms": 88}
