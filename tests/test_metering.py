@@ -39,7 +39,6 @@ def run_turn(monkeypatch):
                     "author_x_user_id": "10",
                     "author_handle": "author",
                     "unit_type": "post",
-                    "list_slugs": ["root-cause:trusted"],
                     "published_at": "2026-01-01T00:00:00Z",
                     "head_tweet_id": "111",
                     "tweet_ids": ["111"],

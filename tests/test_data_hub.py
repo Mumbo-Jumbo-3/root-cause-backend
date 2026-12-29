@@ -35,7 +35,6 @@ def _hit(
         "author_x_user_id": user_id,
         "author_handle": handle,
         "unit_type": "post",
-        "list_slugs": ["root-cause:trusted"],
         "published_at": "2026-03-15T12:00:00+00:00",
         "head_tweet_id": hid,
         "tweet_ids": [hid],
@@ -57,15 +56,14 @@ def test_fetch_candidates_requires_config():
     with pytest.raises(RuntimeError, match="DATA_HUB_URL"):
         fetch_candidates(
             "magnesium",
-            list_slug="root-cause:trusted",
             query_embeddings=[],
             keyword_queries=["magnesium"],
-            author_handles=None,
+            author_handles=["grimhood"],
             settings=_settings(data_hub_url="", data_hub_api_key=""),
         )
 
 
-def test_fetch_candidates_sends_bearer_and_filters():
+def test_fetch_candidates_sends_bearer_and_filters(caplog):
     captured = {}
 
     def fake_post(url, *, headers, json):
@@ -74,7 +72,12 @@ def test_fetch_candidates_sends_bearer_and_filters():
         captured["json"] = json
         return httpx.Response(
             200,
-            json={"results": [_hit(1)], "modes": ["vector", "keyword"], "took_ms": 20},
+            json={
+                "results": [_hit(1)],
+                "modes": ["vector", "keyword"],
+                "untracked_handles": [],
+                "took_ms": 20,
+            },
             request=httpx.Request("POST", url),
         )
 
@@ -83,7 +86,6 @@ def test_fetch_candidates_sends_bearer_and_filters():
     with patch("health_agent.data_hub._http_client", return_value=client):
         hits = fetch_candidates(
             "What does Grimhood recommend for glyphosate?",
-            list_slug="root-cause:trusted",
             query_embeddings=[[0.1] * 4],
             keyword_queries=["glyphosate detox"],
             author_handles=["grimhood"],
@@ -93,10 +95,36 @@ def test_fetch_candidates_sends_bearer_and_filters():
     assert len(hits) == 1
     assert captured["url"] == "https://data-hub.test/v1/search"
     assert captured["headers"] == {"Authorization": "Bearer secret-key"}
-    assert captured["json"]["list_slugs"] == ["root-cause:trusted"]
+    assert "list_slugs" not in captured["json"]  # Data Hub's lists are its own
     assert captured["json"]["author_handles"] == ["grimhood"]
     assert captured["json"]["keyword_queries"] == ["glyphosate detox"]
     assert captured["json"]["limit"] == 40
+    assert "does not sync" not in caplog.text
+
+
+def test_fetch_candidates_warns_about_creators_data_hub_does_not_sync(caplog):
+    client = MagicMock()
+    client.post.return_value = httpx.Response(
+        200,
+        json={"results": [], "modes": ["keyword"], "untracked_handles": ["newdoc"], "took_ms": 5},
+        request=httpx.Request("POST", "https://data-hub.test/v1/search"),
+    )
+    with patch("health_agent.data_hub._http_client", return_value=client):
+        fetch_candidates(
+            "q", query_embeddings=[], keyword_queries=["q"], author_handles=["newdoc"],
+            settings=_settings(),
+        )
+    assert "Data Hub does not sync these creators: newdoc" in caplog.text
+
+
+def test_fetch_candidates_without_creators_skips_data_hub():
+    client = MagicMock()
+    with patch("health_agent.data_hub._http_client", return_value=client):
+        assert fetch_candidates(
+            "q", query_embeddings=[], keyword_queries=["q"], author_handles=[],
+            settings=_settings(),
+        ) == []
+    client.post.assert_not_called()
 
 
 def _fake_rerank(scores: list[float]) -> MagicMock:
@@ -211,7 +239,7 @@ def test_a_backed_claim_leads_the_creators_words():
     assert "Buy X" not in str(post)
 
 
-def test_search_trusted_posts_scopes_target_handles_to_list():
+def test_search_trusted_posts_scopes_target_handles_to_allowed():
     clear_embedding_cache()
     captured = {}
 
@@ -232,7 +260,6 @@ def test_search_trusted_posts_scopes_target_handles_to_list():
     ):
         findings = search_trusted_posts(
             "What does Grimhood say about pregnancy?",
-            list_slug="root-cause:womens-health",
             allowed_handles=["LilyNicholsRDN", "iam_preethi"],
             search_queries=["pregnancy iron"],
             target_handles=["grimhood"],  # Not in women's-health list -> ignored for this list.
@@ -240,6 +267,7 @@ def test_search_trusted_posts_scopes_target_handles_to_list():
             max_posts=8,
         )
 
-    assert captured["author_handles"] is None
+    # Grimhood is not on this list, so every allowed creator is searched instead.
+    assert captured["author_handles"] == ["LilyNicholsRDN", "iam_preethi"]
     assert len(findings) == 1
     assert findings[0]["posts"][0]["x_user_id"] == "999"

@@ -21,9 +21,9 @@ from time import perf_counter
 
 from health_agent.config import Settings
 from health_agent.data_hub import (
-    _normalize_handles,
     fetch_candidates,
     rerank_hits,
+    search_handles,
     search_inputs,
 )
 from health_agent.rag.retriever import embed_queries_cached
@@ -39,7 +39,7 @@ RerankFunc = Callable[..., list[dict]]
 class DataHubEvalCase:
     id: str
     question: str
-    list_slug: str
+    scope: str
     search_queries: tuple[str, ...]
     expected_terms: tuple[str, ...]
     expected_handles: tuple[str, ...] = ()
@@ -52,7 +52,7 @@ def load_cases(path: Path = DEFAULT_CASES_PATH) -> list[DataHubEvalCase]:
         DataHubEvalCase(
             id=raw["id"],
             question=raw["question"],
-            list_slug=raw["list_slug"],
+            scope=raw["scope"],
             search_queries=tuple(raw["search_queries"]),
             expected_terms=tuple(raw["expected_terms"]),
             expected_handles=tuple(raw.get("expected_handles", ())),
@@ -63,13 +63,13 @@ def load_cases(path: Path = DEFAULT_CASES_PATH) -> list[DataHubEvalCase]:
     ]
 
 
-def _scope(list_slug: str, settings: Settings) -> tuple[list[str], int]:
-    """The list's allowed handles and post ceiling, as the graph's search nodes pass them."""
-    if list_slug == settings.data_hub_womens_health_list:
+def _scope(scope: str, settings: Settings) -> tuple[list[str], int]:
+    """The scope's allowed handles and post ceiling, as the graph's search nodes pass them."""
+    if scope == "womens-health":
         return settings.womens_health_x_accounts, settings.data_hub_womens_health_max_posts
-    if list_slug == settings.data_hub_trusted_list:
+    if scope == "trusted":
         return settings.trusted_x_accounts, settings.data_hub_trusted_max_posts
-    raise ValueError(f"Unknown Data Hub list: {list_slug}")
+    raise ValueError(f"Unknown creator scope: {scope}")
 
 
 def _text(hit: dict) -> str:
@@ -98,7 +98,7 @@ def score_case(case: DataHubEvalCase, hits: Sequence[dict], *, latency_ms: float
     return {
         "id": case.id,
         "kind": case.kind,
-        "list_slug": case.list_slug,
+        "scope": case.scope,
         "question": case.question,
         "hit": rank is not None,
         "rank": rank,
@@ -156,16 +156,15 @@ def evaluate_data_hub(
     """Run each case through embed -> Data Hub search -> rerank, as `search_trusted_posts` does."""
     case_results: list[dict[str, object]] = []
     for case in cases:
-        allowed_handles, max_posts = _scope(case.list_slug, settings)
+        allowed_handles, max_posts = _scope(case.scope, settings)
         embed_texts, keyword_queries = search_inputs(case.question, list(case.search_queries))
         start = perf_counter()
         try:
             hits = fetch(
                 case.question,
-                list_slug=case.list_slug,
                 query_embeddings=embed(embed_texts, settings) if embed_texts else [],
                 keyword_queries=keyword_queries,
-                author_handles=_normalize_handles(list(case.target_handles), allowed_handles),
+                author_handles=search_handles(list(case.target_handles), allowed_handles),
                 settings=settings,
             )
             ranked = rerank(case.question, hits, settings, max_posts=max_posts)

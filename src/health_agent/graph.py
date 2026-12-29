@@ -629,7 +629,6 @@ Decide:
         try:
             findings = search_trusted_posts(
                 question,
-                list_slug=settings.data_hub_womens_health_list,
                 allowed_handles=settings.womens_health_x_accounts,
                 search_queries=search_queries,
                 target_handles=target_handles,
@@ -666,7 +665,6 @@ Decide:
         try:
             findings = search_trusted_posts(
                 question,
-                list_slug=settings.data_hub_trusted_list,
                 allowed_handles=settings.trusted_x_accounts,
                 search_queries=search_queries,
                 target_handles=target_handles,

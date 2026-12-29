@@ -303,7 +303,7 @@ def test_trusted_search_calls_data_hub_and_sets_status():
         )
 
     mock_dh.assert_called_once()
-    assert mock_dh.call_args.kwargs["list_slug"] == "root-cause:trusted"
+    assert mock_dh.call_args.kwargs["allowed_handles"] == Settings().trusted_x_accounts
     assert mock_dh.call_args.kwargs["search_queries"] == ["magnesium sleep", "magnesium recovery"]
     assert mock_dh.call_args.kwargs["target_handles"] == ["grimhood"]
     assert result["trusted_search_findings"] == sample
@@ -368,7 +368,7 @@ def test_womens_health_search_calls_data_hub_and_sets_status():
             }
         )
 
-    assert mock_dh.call_args.kwargs["list_slug"] == "root-cause:womens-health"
+    assert mock_dh.call_args.kwargs["allowed_handles"] == Settings().womens_health_x_accounts
     assert result["womens_health_search_findings"] == sample
     assert result["womens_health_search_status"] == STATUS_SUCCESS
 

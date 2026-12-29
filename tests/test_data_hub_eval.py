@@ -24,7 +24,7 @@ def _case(**overrides) -> DataHubEvalCase:
     base = {
         "id": "mag",
         "question": "Magnesium for sleep?",
-        "list_slug": "root-cause:trusted",
+        "scope": "trusted",
         "search_queries": ("magnesium sleep", "magnesium glycinate"),
         "expected_terms": ("magnesium",),
         "expected_handles": ("Grimhood", "hubermanlab"),
@@ -99,8 +99,8 @@ def test_evaluate_data_hub_runs_the_production_path_per_list():
         calls.append(("embed", texts))
         return [[0.1] for _ in texts]
 
-    def fake_fetch(question, *, list_slug, query_embeddings, keyword_queries, author_handles, settings):
-        calls.append(("fetch", list_slug, len(query_embeddings), keyword_queries, author_handles))
+    def fake_fetch(question, *, query_embeddings, keyword_queries, author_handles, settings):
+        calls.append(("fetch", len(query_embeddings), keyword_queries, author_handles))
         return [_hit("LilyNicholsRDN", "Choline: eat eggs."), _hit("iam_preethi", "Liver.")]
 
     def fake_rerank(question, hits, settings, *, max_posts):
@@ -111,7 +111,7 @@ def test_evaluate_data_hub_runs_the_production_path_per_list():
         _case(
             id="choline",
             question="Choline in pregnancy?",
-            list_slug="root-cause:womens-health",
+            scope="womens-health",
             search_queries=("choline pregnancy", "Choline in pregnancy?"),
             expected_terms=("choline",),
             expected_handles=("LilyNicholsRDN",),
@@ -124,8 +124,7 @@ def test_evaluate_data_hub_runs_the_production_path_per_list():
     # The question leads, duplicate queries collapse, and target handles are scoped to the list.
     assert calls == [
         ("embed", ["Choline in pregnancy?", "choline pregnancy"]),
-        ("fetch", "root-cause:womens-health", 2, ["choline pregnancy", "Choline in pregnancy?"],
-         ["LilyNicholsRDN"]),
+        ("fetch", 2, ["choline pregnancy", "Choline in pregnancy?"], ["LilyNicholsRDN"]),
         ("rerank", settings.data_hub_womens_health_max_posts),
     ]
     case = result["cases"][0]
@@ -151,9 +150,9 @@ def test_evaluate_data_hub_records_a_failed_case_and_continues():
     assert result["summary"]["hit_rate"] == 0.0
 
 
-def test_unknown_list_is_rejected():
-    with pytest.raises(ValueError, match="Unknown Data Hub list"):
-        evaluate_data_hub(Settings(), [_case(list_slug="nope")])
+def test_unknown_scope_is_rejected():
+    with pytest.raises(ValueError, match="Unknown creator scope"):
+        evaluate_data_hub(Settings(), [_case(scope="nope")])
 
 
 def test_committed_cases_load_and_cover_both_lists():
@@ -161,10 +160,7 @@ def test_committed_cases_load_and_cover_both_lists():
     cases = load_cases(CASES_PATH)
 
     assert len({c.id for c in cases}) == len(cases) >= 15
-    assert {c.list_slug for c in cases} == {
-        settings.data_hub_trusted_list,
-        settings.data_hub_womens_health_list,
-    }
+    assert {c.scope for c in cases} == {"trusted", "womens-health"}
     assert {c.kind for c in cases} >= {"creator", "conflict", "general", "niche", "womens"}
     tracked = {h.lower() for h in [*settings.trusted_x_accounts, *settings.womens_health_x_accounts]}
     for case in cases:

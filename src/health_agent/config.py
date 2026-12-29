@@ -41,8 +41,6 @@ class Settings(BaseSettings):
     xai_api_key: str = ""
     data_hub_url: str = ""
     data_hub_api_key: str = ""
-    data_hub_trusted_list: str = "root-cause:trusted"
-    data_hub_womens_health_list: str = "root-cause:womens-health"
     # Cold-cache filtered HNSW scans on Neon can occasionally take >10s; wait rather than
     # dropping vetted Data Hub results for unvetted Grok fallback.
     data_hub_timeout_seconds: float = Field(default=15.0, gt=0)

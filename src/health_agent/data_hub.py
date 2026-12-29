@@ -47,32 +47,40 @@ def _normalize_handles(handles: list[str] | None, allowed: list[str]) -> list[st
     return scoped or None
 
 
+def search_handles(target_handles: list[str] | None, allowed: list[str]) -> list[str]:
+    """The creators to search: the targeted ones on `allowed`, else everyone on it.
+
+    Root Cause chooses its creators; Data Hub only searches the handles it is sent.
+    """
+    return _normalize_handles(target_handles, allowed) or _normalize_handles(allowed, allowed) or []
+
+
 def fetch_candidates(
     question: str,
     *,
-    list_slug: str,
     query_embeddings: list[list[float]],
     keyword_queries: list[str],
-    author_handles: list[str] | None,
+    author_handles: list[str],
     settings: Settings,
 ) -> list[dict]:
-    """Call Data Hub's hybrid `/v1/search` endpoint and return raw hit dicts."""
+    """Call Data Hub's hybrid `/v1/search` endpoint for these creators' posts."""
     base_url = settings.data_hub_url.strip().rstrip("/")
     api_key = settings.data_hub_api_key.strip()
     if not base_url or not api_key:
         raise RuntimeError("DATA_HUB_URL and DATA_HUB_API_KEY must be set for trusted X search.")
 
+    if not author_handles:
+        return []
+
     payload: dict[str, object] = {
         "query": question,
-        "list_slugs": [list_slug],
+        "author_handles": author_handles,
         "limit": settings.data_hub_fetch_limit,
     }
     if query_embeddings:
         payload["query_embeddings"] = query_embeddings[:8]
     if keyword_queries:
         payload["keyword_queries"] = keyword_queries[:8]
-    if author_handles:
-        payload["author_handles"] = author_handles
 
     response = _http_client(settings.data_hub_timeout_seconds).post(
         f"{base_url}/v1/search",
@@ -81,6 +89,9 @@ def fetch_candidates(
     )
     response.raise_for_status()
     body = response.json()
+    if untracked := body.get("untracked_handles"):
+        # Configured here but on no Data Hub list, so never synced: add them there.
+        logger.warning("Data Hub does not sync these creators: %s", ", ".join(map(str, untracked)))
     results = body.get("results")
     if not isinstance(results, list):
         return []
@@ -226,7 +237,6 @@ def search_inputs(question: str, search_queries: list[str]) -> tuple[list[str], 
 def search_trusted_posts(
     question: str,
     *,
-    list_slug: str,
     allowed_handles: list[str],
     search_queries: list[str],
     target_handles: list[str] | None,
@@ -234,16 +244,15 @@ def search_trusted_posts(
     max_posts: int,
 ) -> list[dict[str, object]]:
     """End-to-end Data Hub search + Voyage rerank returning trace/synthesis-ready findings."""
-    scoped_handles = _normalize_handles(target_handles, allowed_handles)
+    author_handles = search_handles(target_handles, allowed_handles)
     embed_texts, keyword_queries = search_inputs(question, search_queries)
     embeddings = embed_queries_cached(embed_texts, settings) if embed_texts else []
 
     hits = fetch_candidates(
         question,
-        list_slug=list_slug,
         query_embeddings=embeddings,
         keyword_queries=keyword_queries,
-        author_handles=scoped_handles,
+        author_handles=author_handles,
         settings=settings,
     )
     ranked = rerank_hits(question, hits, settings, max_posts=max_posts)
