@@ -1,7 +1,9 @@
 from decimal import Decimal
 
+import pytest
+
 from health_agent.config import Settings
-from health_agent.pricing import price_usage, unpriced_models
+from health_agent.pricing import price_usage, unpriced_models, usage_by_node
 
 
 def test_price_claude_subtracts_cache_reads_and_both_write_ttls_from_normalized_input():
@@ -123,3 +125,42 @@ def test_claude_5_and_5_5_models_price_accurately_including_haiku_long_context()
         "input_tokens": 100_001, "output_tokens": 1_000,
     }}
     assert price_usage([haiku_long])["upstream_cost_micro_usd"] == 52_501
+
+
+def test_usage_by_node_adds_up_to_price_usage_with_tokens_per_provider():
+    records = [
+        {"node": "classify_womens_health", "provider": "anthropic", "model": "claude-haiku-5-5",
+         "usage": {"input_tokens": 500, "output_tokens": 80,
+                   "input_token_details": {"cache_read": 200, "ephemeral_5m_input_tokens": 100}}},
+        {"node": "classify_womens_health", "provider": "voyage", "model": "voyage-4-large",
+         "usage": {"total_tokens": 42}},
+        {"node": "trusted_search", "provider": "voyage", "model": "rerank-2.5",
+         "usage": {"total_tokens": 3500}},
+        {"node": "unrestricted_grok_search", "provider": "xai", "model": "grok-4.7",
+         "usage": {"input_tokens": 1200, "output_tokens": None,
+                   "input_tokens_details": {"cached_tokens": 300},
+                   "cost_in_usd_ticks": 125_400_000}},
+        {"node": "claude_synthesize", "provider": "anthropic", "model": "claude-sonnet-5-5",
+         "usage": {"input_tokens": 20_000, "output_tokens": 1_200,
+                   "input_token_details": {"cache_read": 1_500, "cache_creation": 500}}},
+    ]
+
+    nodes = usage_by_node(records)
+
+    total = price_usage(records)["upstream_cost_micro_usd"] / 1e6
+    assert sum(n["cost_usd"] for n in nodes.values()) == pytest.approx(total, abs=5e-7)
+    assert list(nodes) == [
+        "classify_womens_health", "trusted_search", "unrestricted_grok_search", "claude_synthesize",
+    ]
+    assert nodes["classify_womens_health"] == {
+        "cost_usd": nodes["classify_womens_health"]["cost_usd"],
+        "calls": 2, "models": ["claude-haiku-5-5", "voyage-4-large"],
+        "input_tokens": 500, "output_tokens": 80,
+        "cache_read_tokens": 200, "cache_write_tokens": 100, "voyage_tokens": 42,
+    }
+    assert nodes["unrestricted_grok_search"]["cost_usd"] == 0.012540
+    assert nodes["unrestricted_grok_search"]["output_tokens"] == 0  # null counts as missing
+    assert nodes["unrestricted_grok_search"]["cache_read_tokens"] == 300
+    assert nodes["claude_synthesize"]["cache_write_tokens"] == 500
+    assert "voyage_tokens" not in nodes["claude_synthesize"]
+    assert usage_by_node([]) == {}

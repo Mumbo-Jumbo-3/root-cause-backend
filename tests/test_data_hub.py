@@ -12,9 +12,11 @@ from health_agent.data_hub import (
     fetch_candidates,
     format_posts_for_judge,
     hit_to_finding,
+    parse_server_timing,
     rerank_hits,
     search_trusted_posts,
 )
+from health_agent.metering import capture_run_telemetry, metered
 from health_agent.replies import ReplyReading
 from health_agent.rag.retriever import clear_embedding_cache
 
@@ -283,35 +285,107 @@ def test_search_trusted_posts_scopes_target_handles_to_allowed():
     assert findings[0]["posts"][0]["x_user_id"] == "999"
 
 
-def test_fetch_candidates_and_search_trusted_posts_capture_took_ms():
+def test_parse_server_timing_reads_standard_header():
+    assert parse_server_timing(
+        "embed;dur=12.3, vector;desc=\"pgvector\";dur=84.1,keyword;dur=18.5, total;dur=141.2"
+    ) == {"embed": 12.3, "vector": 84.1, "keyword": 18.5, "total": 141.2}
+    assert parse_server_timing("") == {}
+    assert parse_server_timing("cache, load;dur=abc, ;dur=3") == {}
+
+
+def _search_with(response: httpx.Response | Exception) -> tuple[list, dict]:
+    """Run search_trusted_posts inside a metered node; return its findings and telemetry."""
     clear_embedding_cache()
     client = MagicMock()
-    client.post.return_value = httpx.Response(
-        200,
-        json={"results": [_hit(1)], "modes": ["vector", "keyword"], "took_ms": 87.6},
-        request=httpx.Request("POST", "https://data-hub.test/v1/search"),
-    )
+    if isinstance(response, Exception):
+        client.post.side_effect = response
+    else:
+        client.post.return_value = response
     fake_voyage = MagicMock()
     fake_voyage.embed.return_value = SimpleNamespace(total_tokens=5, embeddings=[[0.1] * 4])
     fake_voyage.rerank.return_value = SimpleNamespace(
         total_tokens=10,
         results=[SimpleNamespace(index=0, relevance_score=0.9)],
     )
-    stats: dict[str, object] = {}
-    with (
-        patch("health_agent.data_hub._http_client", return_value=client),
-        patch("health_agent.data_hub.voyage_client", return_value=fake_voyage),
-        patch("health_agent.rag.retriever.voyage_client", return_value=fake_voyage),
-    ):
-        findings = search_trusted_posts(
+
+    def trusted_search(_state):
+        return {"findings": search_trusted_posts(
             "magnesium",
             allowed_handles=["grimhood"],
             search_queries=["magnesium"],
             target_handles=None,
             settings=_settings(),
             max_posts=5,
-            stats=stats,
-        )
+        )}
+
+    with (
+        patch("health_agent.data_hub._http_client", return_value=client),
+        patch("health_agent.data_hub.voyage_client", return_value=fake_voyage),
+        patch("health_agent.rag.retriever.voyage_client", return_value=fake_voyage),
+        capture_run_telemetry() as telemetry,
+    ):
+        try:
+            result = metered(trusted_search)({})
+        except Exception:
+            return [], telemetry.node_telemetry[0]
+    return result["findings"], result["node_telemetry"][0]
+
+
+def test_search_trusted_posts_records_server_timing_and_request_id():
+    findings, entry = _search_with(httpx.Response(
+        200,
+        json={"results": [_hit(1)], "modes": ["vector", "keyword"], "took_ms": 999},
+        headers={
+            "Server-Timing": "embed;dur=12.3, vector;dur=84.1, keyword;dur=18.5, load;dur=22.0, total;dur=141.2",
+            "X-Request-ID": "req-123",
+        },
+        request=httpx.Request("POST", "https://data-hub.test/v1/search"),
+    ))
 
     assert len(findings) == 1
-    assert stats == {"data_hub_took_ms": 88}
+    assert entry["status"] == "ok"
+    assert entry["meta"] == {"data_hub_request_id": "req-123"}
+    timings = entry["timings"]
+    # Server-Timing's total wins over the body's took_ms.
+    assert timings["data_hub_server_ms"] == 141
+    assert {k: timings[k] for k in ("dh_embed_ms", "dh_vector_ms", "dh_keyword_ms", "dh_load_ms")} == {
+        "dh_embed_ms": 12, "dh_vector_ms": 84, "dh_keyword_ms": 18, "dh_load_ms": 22,
+    }
+    assert {"embed_ms", "data_hub_rtt_ms", "rerank_ms", "replies_ms"} <= set(timings)
+    # No reply had anyone else's words, so the reader never ran.
+    assert "replies_read_ms" not in timings
+
+
+def test_search_trusted_posts_falls_back_to_took_ms_before_server_timing():
+    _, entry = _search_with(httpx.Response(
+        200,
+        json={"results": [_hit(1)], "modes": ["vector", "keyword"], "took_ms": 87.6},
+        request=httpx.Request("POST", "https://data-hub.test/v1/search"),
+    ))
+
+    assert entry["timings"]["data_hub_server_ms"] == 88
+    assert "meta" not in entry
+
+
+def test_data_hub_timeout_still_records_client_rtt():
+    _, entry = _search_with(httpx.ReadTimeout("slow"))
+
+    assert entry["status"] == "error"
+    assert "data_hub_rtt_ms" in entry["timings"]
+    assert "data_hub_server_ms" not in entry["timings"]
+
+
+def test_data_hub_timing_is_a_no_op_outside_a_metered_node():
+    client = MagicMock()
+    client.post.return_value = httpx.Response(
+        200,
+        json={"results": [_hit(1)], "took_ms": 5},
+        headers={"Server-Timing": "total;dur=5", "X-Request-ID": "r"},
+        request=httpx.Request("POST", "https://data-hub.test/v1/search"),
+    )
+    with patch("health_agent.data_hub._http_client", return_value=client):
+        hits = fetch_candidates(
+            "q", query_embeddings=[], keyword_queries=["q"], author_handles=["grimhood"],
+            settings=_settings(),
+        )
+    assert len(hits) == 1

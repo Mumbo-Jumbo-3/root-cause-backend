@@ -94,6 +94,54 @@ def _ticks(record: dict) -> int:
     raise ValueError(f"Unpriced provider: {provider}")
 
 
+def _tokens(record: dict) -> dict[str, int]:
+    """Input, output and cache token counts in one shape across providers."""
+    provider, usage = record["provider"], record["usage"]
+    if provider == "voyage":
+        return {"voyage_tokens": _count(usage, "total_tokens")}
+    if provider == "anthropic":
+        details = usage.get("input_token_details") or {}
+        writes = _count(details, "ephemeral_5m_input_tokens") + _count(details, "ephemeral_1h_input_tokens")
+        return {
+            "input_tokens": _count(usage, "input_tokens"),
+            "output_tokens": _count(usage, "output_tokens"),
+            "cache_read_tokens": _count(details, "cache_read"),
+            "cache_write_tokens": writes or _count(details, "cache_creation"),
+        }
+    details = usage.get("input_tokens_details") or {}
+    return {
+        "input_tokens": _count(usage, "input_tokens"),
+        "output_tokens": _count(usage, "output_tokens"),
+        "cache_read_tokens": _count(details, "cached_tokens"),
+    }
+
+
+def usage_by_node(records: list[dict]) -> dict[str, dict]:
+    """Upstream cost, calls, models and tokens per graph node, for evals and run logs.
+
+    Cost is summed exactly and rounded once per node, so nodes add up to `price_usage`.
+    """
+    totals: dict[str, dict] = {}
+    for record in records:
+        node = totals.setdefault(str(record.get("node") or "unknown"), {
+            "ticks": 0, "calls": 0, "models": [], "input_tokens": 0, "output_tokens": 0,
+            "cache_read_tokens": 0, "cache_write_tokens": 0, "voyage_tokens": 0,
+        })
+        node["ticks"] += _ticks(record)
+        node["calls"] += 1
+        if record["model"] not in node["models"]:
+            node["models"].append(record["model"])
+        for key, count in _tokens(record).items():
+            node[key] += count
+    breakdown = {}
+    for name, node in totals.items():
+        ticks, voyage = node.pop("ticks"), node.pop("voyage_tokens")
+        breakdown[name] = {"cost_usd": round(ticks / (TICKS * 1_000_000), 10), **node}
+        if voyage:
+            breakdown[name]["voyage_tokens"] = voyage
+    return breakdown
+
+
 def price_usage(records: list[dict], multiplier: Decimal = Decimal("3")) -> dict:
     """Round once per run, then apply the configured markup."""
     multiplier = Decimal(str(multiplier))

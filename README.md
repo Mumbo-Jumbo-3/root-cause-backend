@@ -227,7 +227,14 @@ uv run uvicorn health_agent.server:app --port 2024
 uv run pytest
 ```
 
-Set `TEST_DATABASE_URL` to a dedicated Postgres instance with pgvector installed and a role allowed to create databases. The integration tests create and drop a database per test and skip when the variable is unset. They never fall back to `DATABASE_URL`.
+Database-backed integration tests create and drop a disposable database per test and never fall back to `DATABASE_URL`. When `TEST_DATABASE_URL` is unset, `pytest` auto-detects a local Postgres + pgvector container on `127.0.0.1:5433` (shared safely with `data-hub`), or skips if none is running (set `REQUIRE_TEST_DB=1` in CI to fail instead of skipping):
+
+```bash
+docker run -d --name pgvector-test-db --restart unless-stopped \
+  -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5433:5432 \
+  --tmpfs /var/lib/postgresql/data:rw pgvector/pgvector:pg17 \
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+```
 
 ### Privy and account migration
 

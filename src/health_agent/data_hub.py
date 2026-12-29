@@ -8,7 +8,7 @@ from functools import lru_cache
 import httpx
 
 from health_agent.config import Settings
-from health_agent.metering import record_usage
+from health_agent.metering import record_node_meta, record_timing, record_usage, timed
 from health_agent.models import voyage_client
 from health_agent.rag.retriever import embed_queries_cached
 from health_agent.replies import ReplyReading, own_context, others_context, read_replies
@@ -22,6 +22,32 @@ MAX_POST_CHARS = 2000
 MAX_CONTEXT_CHARS = 1200
 RERANK_CONTEXT_CHARS = 400
 JUDGE_CONTEXT_CHARS = 300
+
+
+def parse_server_timing(header: str) -> dict[str, float]:
+    """`embed;dur=12.3, total;dur=141.2` (a standard Server-Timing header) -> {name: ms}."""
+    timings: dict[str, float] = {}
+    for metric in header.split(","):
+        name, *params = (part.strip() for part in metric.split(";"))
+        for param in params:
+            key, _, value = param.partition("=")
+            if name and key.strip().lower() == "dur":
+                try:
+                    timings[name] = float(value.strip().strip('"'))
+                except ValueError:
+                    pass
+    return timings
+
+
+def _record_data_hub_timing(response: httpx.Response) -> float | None:
+    """Record Data Hub's request id and stage timings; return its total server time, if sent."""
+    if request_id := response.headers.get("X-Request-ID"):
+        record_node_meta("data_hub_request_id", request_id)
+    server = parse_server_timing(response.headers.get("Server-Timing", ""))
+    for name, duration in server.items():
+        if name != "total":
+            record_timing(f"dh_{name}_ms", duration)
+    return server.get("total")
 
 
 @lru_cache(maxsize=4)
@@ -62,7 +88,6 @@ def fetch_candidates(
     keyword_queries: list[str],
     author_handles: list[str],
     settings: Settings,
-    stats: dict[str, object] | None = None,
 ) -> list[dict]:
     """Call Data Hub's hybrid `/v1/search` endpoint for these creators' posts."""
     base_url = settings.data_hub_url.strip().rstrip("/")
@@ -83,16 +108,21 @@ def fetch_candidates(
     if keyword_queries:
         payload["keyword_queries"] = keyword_queries[:8]
 
-    response = _http_client(settings.data_hub_timeout_seconds).post(
-        f"{base_url}/v1/search",
-        headers={"Authorization": f"Bearer {api_key}"},
-        json=payload,
-    )
+    # Timed around the call so a timeout still records how long the client waited.
+    with timed("data_hub_rtt_ms"):
+        response = _http_client(settings.data_hub_timeout_seconds).post(
+            f"{base_url}/v1/search",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json=payload,
+        )
+    server_ms = _record_data_hub_timing(response)
     response.raise_for_status()
     body = response.json()
-    took_ms = body.get("took_ms")
-    if stats is not None and isinstance(took_ms, (int, float)) and not isinstance(took_ms, bool):
-        stats["data_hub_took_ms"] = int(round(took_ms))
+    if server_ms is None:
+        # Data Hub builds before Server-Timing report their total in the body.
+        server_ms = body.get("took_ms")
+    if isinstance(server_ms, (int, float)) and not isinstance(server_ms, bool):
+        record_timing("data_hub_server_ms", server_ms)
     if untracked := body.get("untracked_handles"):
         # Configured here but on no Data Hub list, so never synced: add them there.
         logger.warning("Data Hub does not sync these creators: %s", ", ".join(map(str, untracked)))
@@ -247,12 +277,12 @@ def search_trusted_posts(
     target_handles: list[str] | None,
     settings: Settings,
     max_posts: int,
-    stats: dict[str, object] | None = None,
 ) -> list[dict[str, object]]:
     """End-to-end Data Hub search + Voyage rerank returning trace/synthesis-ready findings."""
     author_handles = search_handles(target_handles, allowed_handles)
     embed_texts, keyword_queries = search_inputs(question, search_queries)
-    embeddings = embed_queries_cached(embed_texts, settings) if embed_texts else []
+    with timed("embed_ms"):
+        embeddings = embed_queries_cached(embed_texts, settings) if embed_texts else []
 
     hits = fetch_candidates(
         question,
@@ -260,7 +290,9 @@ def search_trusted_posts(
         keyword_queries=keyword_queries,
         author_handles=author_handles,
         settings=settings,
-        stats=stats,
     )
-    ranked = rerank_hits(question, hits, settings, max_posts=max_posts)
-    return [hit_to_finding(hit, reading) for hit, reading in read_replies(ranked, settings)]
+    with timed("rerank_ms"):
+        ranked = rerank_hits(question, hits, settings, max_posts=max_posts)
+    with timed("replies_ms"):
+        readings = read_replies(ranked, settings)
+    return [hit_to_finding(hit, reading) for hit, reading in readings]

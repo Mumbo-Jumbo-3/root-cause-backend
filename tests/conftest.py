@@ -68,13 +68,40 @@ def test_settings(tmp_path: Path, tmp_resources: Path) -> Settings:
     )
 
 
+DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5433/postgres"
+_START_TEST_DB_CMD = (
+    "docker run -d --name pgvector-test-db --restart unless-stopped "
+    "-e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5433:5432 "
+    "--tmpfs /var/lib/postgresql/data:rw pgvector/pgvector:pg17 "
+    "-c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+)
+
+
+@pytest.fixture(scope="session")
+def _test_database_admin_url() -> str:
+    """Resolve a disposable Postgres admin URL once per session; never uses DATABASE_URL."""
+    if url := os.getenv("TEST_DATABASE_URL", "").strip():
+        return url
+    try:
+        with psycopg.connect(DEFAULT_TEST_DATABASE_URL, connect_timeout=1):
+            return DEFAULT_TEST_DATABASE_URL
+    except psycopg.OperationalError:
+        pass
+    if os.getenv("REQUIRE_TEST_DB", "").strip().lower() in {"1", "true", "yes"}:
+        pytest.fail(
+            f"REQUIRE_TEST_DB is set, TEST_DATABASE_URL is unset, and no local test Postgres "
+            f"is reachable at {DEFAULT_TEST_DATABASE_URL}."
+        )
+    pytest.skip(
+        f"No local test Postgres at {DEFAULT_TEST_DATABASE_URL} "
+        f"(set TEST_DATABASE_URL or start one: {_START_TEST_DB_CMD})"
+    )
+
+
 @pytest.fixture
-def isolated_database(monkeypatch):
+def isolated_database(_test_database_admin_url: str, monkeypatch):
     """One disposable database per test, including tests with concurrent commits."""
-    url = os.getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL to a disposable Postgres instance with CREATEDB")
-    base = make_url(url).set(drivername="postgresql")
+    base = make_url(_test_database_admin_url).set(drivername="postgresql")
     name = "health_test_" + uuid4().hex
     database = sql.Identifier(name)
     with psycopg.connect(base.render_as_string(hide_password=False), autocommit=True) as admin:

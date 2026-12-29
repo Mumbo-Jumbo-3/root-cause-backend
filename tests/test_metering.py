@@ -182,3 +182,126 @@ def test_full_run_meters_each_query_reranking_and_judgment(
     assert any(r["node"] == "rag_merge" and r["model"] == "rerank-2.5" for r in rows)
     assert any(r["node"] == "trusted_search" and r["model"] == "rerank-2.5" for r in rows)
     assert any(r["node"] == "classify_womens_health" and r["model"] == "voyage-4-large" for r in rows)
+
+
+# ---- node and run telemetry -------------------------------------------------------------
+
+
+def test_metered_times_each_node_with_sub_stage_timings_and_meta(monkeypatch):
+    from health_agent import metering
+    from health_agent.metering import metered, record_node_meta, record_timing, timed
+
+    clock = iter([10.0, 10.25, 10.5, 10.75, 11.0, 12.0])
+    monkeypatch.setattr(metering.time, "perf_counter", lambda: next(clock))
+
+    def gate(_state):
+        with timed("judge_ms"):  # 10.25 -> 10.5
+            pass
+        with timed("judge_ms"):  # 10.75 -> 11.0: accumulates
+            pass
+        record_timing("server_ms", 12.6)
+        record_node_meta("gate_path", "judge")
+        return {"sufficient": True}
+
+    result = metered(gate)({})  # 10.0 -> 12.0
+
+    assert result["sufficient"] is True
+    assert result["usage_records"] == []
+    assert result["node_telemetry"] == [{
+        "node": "gate", "duration_ms": 2000, "status": "ok",
+        "timings": {"judge_ms": 500, "server_ms": 13}, "meta": {"gate_path": "judge"},
+    }]
+
+
+def test_status_override_reset_and_no_ops_outside_a_node():
+    from langgraph.types import Overwrite
+
+    from health_agent.metering import metered, record_node_meta, record_timing, timed
+
+    def skipped(_state):
+        record_node_meta("status", "skipped")
+        return {}
+
+    result = metered(skipped, reset=True)({})
+    assert isinstance(result["node_telemetry"], Overwrite)
+    (entry,) = result["node_telemetry"].value
+    # Empty timings and meta are left out; status is not repeated in meta.
+    assert entry == {"node": "skipped", "duration_ms": entry["duration_ms"], "status": "skipped"}
+
+    with timed("outside_ms"):
+        record_timing("outside_ms", 5)
+        record_node_meta("k", "v")  # Nothing to attach to: never raises.
+
+
+def test_capture_keeps_a_raising_nodes_usage_and_telemetry():
+    from health_agent.metering import (
+        capture_run_telemetry, metered, record_node_meta, record_usage, timed,
+    )
+
+    def classify(_state):
+        record_usage("voyage", "voyage-4-large", {"total_tokens": 7})
+        return {}
+
+    def trusted_search(_state):
+        record_usage("voyage", "rerank-2.5", {"total_tokens": 20})
+        record_node_meta("status", "skipped")  # A raise still reads as an error.
+        with timed("data_hub_rtt_ms"):
+            raise TimeoutError("Data Hub timed out")
+
+    with capture_run_telemetry() as telemetry:
+        metered(classify)({})
+        with pytest.raises(TimeoutError):
+            metered(trusted_search)({})
+
+    assert [(r["node"], r["model"]) for r in telemetry.usage_records] == [
+        ("classify", "voyage-4-large"), ("trusted_search", "rerank-2.5"),
+    ]
+    failed = telemetry.node_telemetry[1]
+    assert failed["node"] == "trusted_search" and failed["status"] == "error"
+    assert "data_hub_rtt_ms" in failed["timings"]
+    # Outside the capture, nothing is collected.
+    metered(classify)({})
+    assert len(telemetry.node_telemetry) == 2
+
+
+def test_concurrent_runs_capture_only_their_own_nodes():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from health_agent.metering import capture_run_telemetry, metered, record_usage
+
+    barrier = threading.Barrier(4)
+
+    def node(state):
+        barrier.wait(timeout=5)  # Every run is inside its node at once.
+        record_usage("voyage", "rerank-2.5", {"total_tokens": state["tokens"]})
+        return {}
+
+    def one_run(tokens):
+        with capture_run_telemetry() as telemetry:
+            metered(node)({"tokens": tokens})
+        return [r["usage"]["total_tokens"] for r in telemetry.usage_records]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert list(pool.map(one_run, [1, 2, 3, 4])) == [[1], [2], [3], [4]]
+
+
+def test_a_graph_run_captures_every_parallel_node(run_turn):
+    from health_agent.metering import capture_run_telemetry
+
+    with capture_run_telemetry() as telemetry:
+        state = run_turn()
+
+    assert sorted(r["node"] for r in telemetry.usage_records) == sorted(
+        r["node"] for r in state["usage_records"]
+    )
+    # Parallel nodes finish in any order; each appears once, in the state and the capture.
+    assert sorted(e["node"] for e in telemetry.node_telemetry) == sorted(
+        e["node"] for e in state["node_telemetry"]
+    )
+    nodes = {e["node"]: e for e in telemetry.node_telemetry}
+    assert {"trusted_search", "womens_health_search", "sufficiency_gate"} <= set(nodes)
+    # This fixture has no archive database, so both RAG branches fail and the gate broadens.
+    assert nodes["rag_retrieve_base"]["status"] == "error"
+    assert nodes["sufficiency_gate"]["meta"] == {"gate_path": "error"}
+    assert nodes["trusted_search"]["timings"]["data_hub_server_ms"] == 15

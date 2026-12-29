@@ -6,6 +6,7 @@ from health_agent.trace import (
     doc_info,
     docs_detail,
     grok_cited_urls,
+    merge_trace,
     phase_event,
     post_urls,
 )
@@ -57,18 +58,20 @@ def test_docs_detail_omits_text_already_sent_by_an_earlier_step():
     assert list(detail["docs"]) == [doc_id(new)]
 
 
-def test_phase_event_attaches_duration_ms_without_mutating_caller_meta():
-    caller_meta = {"status": "success"}
-    event = phase_event("rag_merge", "completed", caller_meta, duration_ms=142)
+def test_phase_event_is_ui_only_and_merge_trace_appends():
+    event = phase_event("rag_merge", "completed", {"status": "success"}, {"hits": []})
 
     assert event == {
         "phase": "rag_merge",
         "status": "completed",
-        "meta": {"status": "success", "duration_ms": 142},
+        "meta": {"status": "success"},
+        "detail": {"hits": []},
     }
-    assert caller_meta == {"status": "success"}
     assert phase_event("rag_merge", "started") == {
         "phase": "rag_merge",
         "status": "started",
         "meta": {},
     }
+    assert merge_trace(None, [event]) == [event]
+    assert merge_trace([event], None) == [event]
+    assert merge_trace([event], [event]) == [event, event]

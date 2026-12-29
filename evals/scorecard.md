@@ -16,12 +16,13 @@ Question sets: `trusted_x_questions.json` (`dev`, 35: the 30 `titles-v1` questio
 run to confirm a change generalises; don't iterate on it.
 
 Serial latency re-baseline commands (use `--workers 1` for uncontended latency + TTFT and
-`--save-evidence` to write `<label>__evidence.jsonl` sidecars for offline gate/synthesis replay):
+`--save-evidence` to write `<label>__evidence.jsonl` sidecars of each answered question's
+pre-synthesis evidence). `baseline-dev` already includes the 5 `fallback` questions, so they
+need no run of their own; `summary` reports them with the rest:
 
 ```bash
 uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-dev --workers 1 --save-evidence
 uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-heldout --split heldout --workers 1 --save-evidence
-uv run --env-file .env python evals/trusted_x_eval.py run --label baseline-fallback --kind fallback --workers 1 --save-evidence
 ```
 
 ## Current baseline: `titles-v1`

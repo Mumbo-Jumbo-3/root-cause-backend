@@ -1,4 +1,5 @@
 import json
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -117,6 +118,8 @@ def _make_json_model(
         return model
 
     model.with_structured_output = MagicMock(side_effect=fake_with_structured_output)
+    # Structured models are tagged nostream; the tagged runnable invokes the same model.
+    model.with_config = MagicMock(return_value=model)
     return model
 
 
@@ -232,6 +235,12 @@ def _get_node_func(
         return func(state)
 
     return call
+
+
+def _telemetry(result: dict) -> dict:
+    """The one node_telemetry entry a metered node returns."""
+    (entry,) = result["node_telemetry"]
+    return entry
 
 
 def test_graph_compiles():
@@ -906,10 +915,9 @@ def test_sufficiency_gate_short_circuits_when_trusted_search_errored():
 
     assert result["sufficient"] is False
     assert result["gate_reason"]
-    assert result["trace"][0]["meta"]["path"] == "error"
-    assert result["trace"][0]["detail"]["path"] == "error"
-    assert isinstance(result["trace"][0]["meta"]["duration_ms"], int)
-    assert result["trace"][0]["detail"]["reason"] == result["gate_reason"]
+    assert result["trace"][0]["meta"] == {"sufficient": False}
+    assert result["trace"][0]["detail"] == {"sufficient": False, "reason": result["gate_reason"]}
+    assert _telemetry(result)["meta"] == {"gate_path": "error"}
     assert tracked_judge.invoke.call_count == 0
 
 
@@ -927,10 +935,9 @@ def test_sufficiency_gate_short_circuits_when_both_rag_branches_errored():
 
     assert result["sufficient"] is False
     assert result["gate_reason"]
-    assert result["trace"][0]["meta"]["path"] == "error"
-    assert result["trace"][0]["detail"]["path"] == "error"
-    assert isinstance(result["trace"][0]["meta"]["duration_ms"], int)
-    assert result["trace"][0]["detail"]["reason"] == result["gate_reason"]
+    assert result["trace"][0]["meta"] == {"sufficient": False}
+    assert result["trace"][0]["detail"] == {"sufficient": False, "reason": result["gate_reason"]}
+    assert _telemetry(result)["meta"] == {"gate_path": "error"}
     assert tracked_judge.invoke.call_count == 0
 
 
@@ -988,15 +995,10 @@ def test_sufficiency_gate_insufficient_does_not_pre_set_skip_fields():
     event = result["trace"][0]
     assert event["phase"] == "gate"
     assert event["status"] == "completed"
-    assert event["meta"]["sufficient"] is False
-    assert event["meta"]["path"] == "judge"
-    assert isinstance(event["meta"]["duration_ms"], int)
-    assert event["meta"]["duration_ms"] >= 0
-    assert event["detail"] == {
-        "sufficient": False,
-        "path": "judge",
-        "reason": "thin evidence",
-    }
+    # The public trace carries no internal timings or gate paths.
+    assert event["meta"] == {"sufficient": False}
+    assert event["detail"] == {"sufficient": False, "reason": "thin evidence"}
+    assert _telemetry(result)["meta"] == {"gate_path": "judge"}
 
 
 def test_rag_retrieve_enrich_skips_when_only_original_query():
@@ -1304,9 +1306,8 @@ def test_sufficiency_gate_fast_passes_on_strong_reranked_evidence():
     assert tracked_judge.invoke.call_count == 0
     assert result["sufficient"] is True
     assert result["unrestricted_search_status"] == STATUS_SKIPPED
-    assert result["trace"][0]["meta"]["path"] == "fast_pass"
-    assert result["trace"][0]["detail"]["path"] == "fast_pass"
-    assert isinstance(result["trace"][0]["meta"]["duration_ms"], int)
+    assert result["trace"][0]["meta"] == {"sufficient": True}
+    assert _telemetry(result)["meta"] == {"gate_path": "fast_pass"}
 
 
 def test_sufficiency_gate_does_not_fast_pass_when_womens_health_or_rag_branch_missing():
@@ -1537,54 +1538,104 @@ def test_classifier_parsing_error_meters_usage_and_falls_back_to_research():
     ]
 
 
-def test_trusted_and_womens_health_search_propagate_data_hub_took_ms_and_duration_ms():
-    def fake_search(question, *, stats=None, **kwargs):
-        if stats is not None:
-            stats["data_hub_took_ms"] = 123
-        return [_dh_finding()]
+def test_judge_outage_is_its_own_gate_path():
+    judge = _make_json_model(error=RuntimeError("judge down"))
+    fn = _get_node_func("sufficiency_gate", judge=judge)
 
+    result = fn(
+        _base_gate_state(
+            trusted_status=STATUS_SUCCESS,
+            base_status=STATUS_SUCCESS,
+            enrich_status=STATUS_SUCCESS,
+        )
+    )
+
+    # Fails safe to the broader search, but never reads as an insufficient verdict.
+    assert result["sufficient"] is False
+    assert _telemetry(result)["meta"] == {"gate_path": "judge_error"}
+    assert _telemetry(result)["status"] == "ok"
+
+
+def test_search_nodes_record_skipped_and_error_status_in_telemetry_only():
     trusted_fn = _get_node_func("trusted_search")
     wh_fn = _get_node_func("womens_health_search")
-    with patch("health_agent.graph.search_trusted_posts", side_effect=fake_search):
-        trusted_res = trusted_fn(
-            {"messages": [HumanMessage(content="magnesium")], "trusted_refined_queries": ["magnesium"]}
+    enrich_fn = _get_node_func("rag_retrieve_enrich")
+    with patch("health_agent.graph.search_trusted_posts", side_effect=TimeoutError("dh")):
+        trusted = trusted_fn(
+            {"messages": [HumanMessage(content="magnesium")], "trusted_refined_queries": ["m"]}
         )
-        wh_res = wh_fn(
-            {
-                "messages": [HumanMessage(content="pregnancy")],
-                "is_womens_health": True,
-                "trusted_refined_queries": ["pregnancy"],
-            }
-        )
+    skipped = wh_fn({"messages": [HumanMessage(content="magnesium")], "is_womens_health": False})
+    enrich = enrich_fn(
+        {"messages": [HumanMessage(content="magnesium")], "trusted_refined_queries": ["magnesium"]}
+    )
 
-    for res in (trusted_res, wh_res):
-        meta = res["trace"][0]["meta"]
-        assert meta["data_hub_took_ms"] == 123
-        assert isinstance(meta["duration_ms"], int) and meta["duration_ms"] >= 0
+    assert _telemetry(trusted)["status"] == STATUS_ERROR
+    assert trusted["trace"][0]["meta"] == {"status": STATUS_ERROR}
+    assert _telemetry(skipped)["status"] == STATUS_SKIPPED
+    assert _telemetry(enrich)["status"] == STATUS_SKIPPED
+    for result in (trusted, skipped, enrich):
+        entry = _telemetry(result)
+        assert isinstance(entry["duration_ms"], int) and entry["duration_ms"] >= 0
 
 
-def test_full_graph_run_records_duration_ms_and_gate_path_on_every_phase():
+def test_classifier_and_judge_are_tagged_nostream():
+    classifier = _make_json_model({"is_womens_health": False})
+    judge = _make_json_model({"sufficient": True, "reason": "ok"})
+    _build_graph(classifier=classifier, judge=judge)
+
+    for model in (classifier, judge):
+        model.with_config.assert_called_once_with({"tags": ["nostream"]})
+
+
+def test_full_graph_run_keeps_telemetry_out_of_the_public_trace():
     graph = _build_graph(
         judge=_make_json_model({"sufficient": True, "reason": "covered"}),
         claude=_make_claude_model(),
     )
     patches = _patched_rag()
-    with patches[0], patches[1], patches[2]:
-        result = graph.invoke({"messages": [HumanMessage(content="magnesium for sleep?")]})
+    with (
+        patches[0], patches[1], patches[2],
+        patch("health_agent.graph.embed_queries_cached", side_effect=lambda *a: time.sleep(0.002)),
+    ):
+        result = graph.invoke(
+            {"messages": [HumanMessage(content="magnesium for sleep?")], "research_only": True}
+        )
 
     events = result["messages"][-1].additional_kwargs["research_trace"]["events"]
-    phases = {e["phase"]: e for e in events}
-    assert {
-        "classify_womens_health",
-        "trusted_search",
-        "womens_health_search",
-        "rag_base",
-        "rag_enrich",
-        "rag_merge",
-        "gate",
-        "synthesize",
-    } <= set(phases)
+    assert {e["phase"] for e in events} == {
+        "trusted_search", "womens_health_search", "rag_base", "rag_enrich", "rag_merge",
+        "gate", "synthesize",
+    }
+    assert result["trace"] == events
     for event in events:
-        assert isinstance(event["meta"]["duration_ms"], int)
-        assert event["meta"]["duration_ms"] >= 0
-    assert phases["gate"]["meta"]["path"] == "judge"
+        assert "duration_ms" not in event["meta"] and "path" not in event["meta"]
+        assert "path" not in (event.get("detail") or {})
+
+    telemetry = {entry["node"]: entry for entry in result["node_telemetry"]}
+    assert set(telemetry) == {
+        "classify_womens_health", "trusted_search", "womens_health_search",
+        "rag_retrieve_base", "rag_retrieve_enrich", "rag_merge", "sufficiency_gate",
+        "claude_synthesize",
+    }
+    assert all(isinstance(e["duration_ms"], int) for e in telemetry.values())
+    assert telemetry["classify_womens_health"]["timings"]["embed_prewarm_ms"] >= 2
+    assert telemetry["womens_health_search"]["status"] == STATUS_SKIPPED
+    assert telemetry["sufficiency_gate"]["meta"] == {"gate_path": "judge"}
+
+
+def test_each_turn_resets_trace_and_node_telemetry():
+    graph = _build_graph(
+        judge=_make_json_model({"sufficient": True, "reason": "covered"}),
+        claude=_make_claude_model(),
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "t1"}}
+    patches = _patched_rag()
+    with patches[0], patches[1], patches[2]:
+        graph.invoke({"messages": [HumanMessage(content="magnesium?")]}, config)
+        second = graph.invoke({"messages": [HumanMessage(content="and zinc?")]}, config)
+
+    nodes = [entry["node"] for entry in second["node_telemetry"]]
+    assert nodes.count("classify_womens_health") == 1
+    assert nodes.count("claude_synthesize") == 1
+    assert [e["phase"] for e in second["trace"]].count("synthesize") == 1

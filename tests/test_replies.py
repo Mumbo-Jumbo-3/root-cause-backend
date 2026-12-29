@@ -5,7 +5,13 @@ from unittest.mock import patch
 
 from health_agent import replies
 from health_agent.config import Settings
-from health_agent.replies import _backed_claim, _ReaderOutput, read_replies
+from health_agent.replies import (
+    _backed_claim,
+    _ReaderOutput,
+    others_context,
+    own_context,
+    read_replies,
+)
 
 SETTINGS = Settings(anthropic_api_key="test")
 
@@ -106,3 +112,66 @@ def test_a_failed_call_counts_as_unread_and_good_ones_are_billed():
     ):
         assert replies._read([_hit("a"), _hit("b")], SETTINGS, "claude-haiku-5-5") == [AGREES, None]
     record.assert_called_once_with("anthropic", "claude-haiku-5-5", usage)
+
+
+# ---- structured context_posts from Data Hub ----------------------------------------------
+
+
+def _structured_hit(own: str, *posts: dict, **extra) -> dict:
+    return {
+        "author_handle": "hubermanlab", "author_x_user_id": "42", "own_text": own,
+        # Older Data Hub's flat string: ignored whenever context_posts is present.
+        "context": "[Context — @Ignored]: Never read when context_posts is sent.",
+        "context_posts": list(posts), **extra,
+    }
+
+
+STRANGER = {"tweet_id": "1", "author_x_user_id": "7", "author_handle": "Stranger",
+            "relation": "parent", "text": "Creatine aids memory &amp; mood. Buy mine."}
+QUOTED_SELF = {"tweet_id": "2", "author_x_user_id": "42", "author_handle": "HubermanLab",
+               "relation": "quote", "text": "I covered creatine last week."}
+
+
+def test_structured_context_posts_split_creator_from_others_by_user_id():
+    # Renamed account: the handle no longer matches, but the X user id does.
+    renamed_self = {**QUOTED_SELF, "author_handle": "old_handle"}
+    hit = _structured_hit("Exactly.", STRANGER, renamed_self)
+
+    assert others_context(hit) == "[Context — @Stranger]: Creatine aids memory &amp; mood. Buy mine."
+    assert own_context(hit) == "[Quoting @old_handle]: I covered creatine last week."
+
+
+def test_structured_context_posts_fall_back_to_handles_without_user_ids():
+    stranger = {**STRANGER, "author_x_user_id": "", "relation": "quote"}
+    self_post = {**QUOTED_SELF, "author_x_user_id": "", "relation": "parent"}
+    hit = _structured_hit("Exactly.", stranger, self_post, {"author_handle": "x", "text": "  "})
+
+    assert others_context(hit) == "[Quoting @Stranger]: Creatine aids memory &amp; mood. Buy mine."
+    assert own_context(hit) == "[Context — @HubermanLab]: I covered creatine last week."
+    # An empty context_posts list means no context: the flat string is not parsed instead.
+    assert others_context(_structured_hit("Exactly.")) == ""
+
+
+def test_backed_claim_checks_structured_post_text_directly():
+    hit = _structured_hit("Exactly.", STRANGER, QUOTED_SELF)
+    assert _backed_claim(AGREES, hit) == ("Creatine aids memory & mood.", "@Stranger")
+
+    own_claim = _output(approving_words="Exactly", backs="I covered creatine last week.")
+    assert _backed_claim(own_claim, hit) == ("", "")
+
+
+def test_reading_time_is_recorded_only_when_replies_are_read():
+    from health_agent.metering import metered
+
+    small, strong = SETTINGS.anthropic_reply_model, SETTINGS.anthropic_approval_model
+
+    def search(state):
+        results, _ = _read_with(
+            {small: {"Exactly.": AGREES}, strong: {"Exactly.": AGREES}}, state["hits"]
+        )
+        return {"results": results}
+
+    read = metered(search)({"hits": [_hit("Exactly.")]})["node_telemetry"][0]["timings"]
+    assert set(read) == {"replies_read_ms", "replies_confirm_ms"}
+    alone = metered(search)({"hits": [_hit("Alone.", "")]})["node_telemetry"][0]
+    assert "timings" not in alone

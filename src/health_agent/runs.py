@@ -3,12 +3,13 @@
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 from sqlalchemy import select
@@ -20,9 +21,14 @@ from health_agent.config import get_settings
 from health_agent.db import get_session_factory
 from health_agent.db.billing import QueryBillingRecord
 from health_agent.db.models import Thread, utc_now
+from health_agent.metering import RunTelemetry, capture_run_telemetry
+from health_agent.pricing import price_usage
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+# The only node whose model output streams to clients; every other model call is internal.
+ANSWER_NODE = "claude_synthesize"
 
 
 def serialize_messages(messages: list[Any]) -> list[dict[str, Any]]:
@@ -148,21 +154,73 @@ class Run:
                   "metadata": {"user_id": str(self.user_id)}}
         payload = {"messages": [HumanMessage(content=self.question, id=str(self.id))],
                    "research_only": research_only}
+        started = time.perf_counter()
+        ttft_ms = None
+        values: dict = {}
+        error = None
+        with capture_run_telemetry() as telemetry:
+            try:
+                async for mode, chunk in graph.astream(
+                    payload, config=config, stream_mode=["messages", "updates", "custom"],
+                ):
+                    if ttft_ms is None and mode == "messages" and _is_answer_text(*chunk):
+                        ttft_ms = _ms_since(started)
+                    if events is not None:
+                        for event in stream_events(mode, chunk):
+                            events.put_nowait(event)
+                values = (await graph.aget_state(config)).values
+                if not values.get("synthesis_ok"):
+                    return values, await asyncio.to_thread(unbilled, self.user_id)
+                answer = values["messages"][-1]
+                return values, await asyncio.to_thread(
+                    settle, self.user_id, self.id, self.thread_id, answer.id, values)
+            except BaseException as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                _log_run_summary(self.id, values, telemetry, _ms_since(started), ttft_ms, error)
+                await asyncio.shield(asyncio.to_thread(release_run, self.user_id, self.id))
+
+
+def _ms_since(started: float) -> int:
+    return int(round((time.perf_counter() - started) * 1000))
+
+
+def _is_answer_text(message, metadata: dict) -> bool:
+    """A streamed chunk of answer text, as opposed to a whole message or internal output."""
+    return (
+        isinstance(message, AIMessageChunk)
+        and metadata.get("langgraph_node") == ANSWER_NODE
+        and any(token["content"] for token in _token_payloads(message.content))
+    )
+
+
+def _log_run_summary(run_id: UUID, values: dict, telemetry: RunTelemetry, total_ms: int,
+                     ttft_ms: int | None, error: str | None) -> None:
+    """One structured line per run for latency and cost dashboards. Never the user's text."""
+    try:
+        stages = telemetry.node_telemetry
         try:
-            async for mode, chunk in graph.astream(
-                payload, config=config, stream_mode=["messages", "updates", "custom"],
-            ):
-                if events is not None:
-                    for event in stream_events(mode, chunk):
-                        events.put_nowait(event)
-            values = (await graph.aget_state(config)).values
-            if not values.get("synthesis_ok"):
-                return values, await asyncio.to_thread(unbilled, self.user_id)
-            answer = values["messages"][-1]
-            return values, await asyncio.to_thread(
-                settle, self.user_id, self.id, self.thread_id, answer.id, values)
-        finally:
-            await asyncio.shield(asyncio.to_thread(release_run, self.user_id, self.id))
+            cost = price_usage(telemetry.usage_records)["upstream_cost_micro_usd"] / 1e6
+        except Exception:
+            cost = None
+        summary = {
+            "run_id": str(run_id),
+            "route": values.get("route"),
+            "synthesis_ok": bool(values.get("synthesis_ok")),
+            "total_ms": total_ms,
+            "ttft_ms": ttft_ms,
+            "gate_path": next(
+                (s["meta"]["gate_path"] for s in stages if "gate_path" in s.get("meta", {})), None
+            ),
+            "upstream_cost_usd": cost,
+            "stages": stages,
+        }
+        if error:
+            summary["error"] = error
+        logger.info("run_summary %s", json.dumps(summary, default=str))
+    except Exception:
+        logger.warning("Could not log run summary", exc_info=True)
 
 
 async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | None = None,
@@ -190,9 +248,14 @@ async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | N
 def stream_events(mode: str, chunk):
     if mode == "messages":
         message, metadata = chunk
-        if isinstance(message, BaseMessage) and "nostream" not in (metadata.get("tags") or []):
+        # Only the answer streams: other nodes' output (structured JSON, Grok search) is internal.
+        if (
+            isinstance(message, BaseMessage)
+            and metadata.get("langgraph_node") == ANSWER_NODE
+            and "nostream" not in (metadata.get("tags") or [])
+        ):
             for token in _token_payloads(message.content):
-                yield "token", {**token, "node": metadata.get("langgraph_node")}
+                yield "token", {**token, "node": ANSWER_NODE}
     elif mode == "updates" and isinstance(chunk, dict):
         yield "update", {"nodes": list(chunk)}
     elif mode == "custom" and isinstance(chunk, dict) and chunk.get("kind") == "phase":

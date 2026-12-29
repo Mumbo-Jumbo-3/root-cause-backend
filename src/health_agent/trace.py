@@ -14,7 +14,6 @@ from typing import Any
 from langchain_core.documents import Document
 
 TRACE_VERSION = 1
-TRACE_RESET = "__reset__"
 
 _STATUS_ID_RE = re.compile(r"/status(?:es)?/(\d+)")
 # X user ids are positive 64-bit integers with no leading zeros.
@@ -25,10 +24,8 @@ _HANDLE_RE = re.compile(
 )
 
 
-def merge_trace(left: list[dict] | None, right: list[dict] | str | None) -> list[dict]:
-    """State reducer: append phase events; TRACE_RESET starts a fresh turn."""
-    if right == TRACE_RESET:
-        return []
+def merge_trace(left: list[dict] | None, right: list[dict] | None) -> list[dict]:
+    """State reducer: append phase events. A turn starts fresh with `Overwrite([])`."""
     return [*(left or []), *(right or [])]
 
 
@@ -240,13 +237,8 @@ def phase_event(
     status: str,
     meta: dict[str, object] | None = None,
     detail: dict[str, object] | None = None,
-    *,
-    duration_ms: int | None = None,
 ) -> dict[str, object]:
-    event_meta = dict(meta or {})
-    if duration_ms is not None:
-        event_meta["duration_ms"] = duration_ms
-    event: dict[str, object] = {"phase": phase, "status": status, "meta": event_meta}
+    event: dict[str, object] = {"phase": phase, "status": status, "meta": meta or {}}
     if detail is not None:
         event["detail"] = detail
     return event

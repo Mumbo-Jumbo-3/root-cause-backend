@@ -11,13 +11,14 @@ from __future__ import annotations
 import html
 import logging
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from health_agent.config import Settings
-from health_agent.metering import record_usage
+from health_agent.metering import record_usage, timed
 from health_agent.models import get_claude_reply_model
 
 logger = logging.getLogger(__name__)
@@ -27,36 +28,69 @@ MAX_OWN_CHARS = 2000
 MAX_OTHERS_CHARS = 3000
 MAX_BACKED_CHARS = 500
 
-# Where each post starts in Data Hub's `context`, and who wrote it.
+# Where each post starts in older Data Hub's flat `context` string, and who wrote it.
 _CONTEXT_POST_RE = re.compile(r"^\[(?:Context —|Quoting) @(\w{1,15})\]: ", re.MULTILINE)
 
 
-def _context_posts(hit: dict) -> list[tuple[str, str]]:
-    """(author, labeled post) for each post in the hit's context, author lowercased.
+@dataclass(frozen=True)
+class _ContextPost:
+    """A post the hit replies to or quotes: who wrote it, its words, and its prompt line."""
 
-    Text before the first label, or with no label at all, has no known author: "".
-    """
-    context = str(hit.get("context") or "").strip()
-    starts = [(m.start(), m.group(1).lower()) for m in _CONTEXT_POST_RE.finditer(context)]
-    if not starts or starts[0][0] > 0:
-        starts.insert(0, (0, ""))
-    ends = [start for start, _ in starts[1:]] + [len(context)]
-    posts = [(author, context[start:end].strip()) for (start, author), end in zip(starts, ends)]
-    return [(author, text) for author, text in posts if text]
+    handle: str  # "" when the author is unknown
+    by_creator: bool
+    text: str
+    line: str
 
 
 def _creator(hit: dict) -> str:
     return str(hit.get("author_handle") or "").strip().lower()
 
 
+def _context_posts(hit: dict) -> list[_ContextPost]:
+    """The posts in the hit's context, from Data Hub's `context_posts` when it sends them."""
+    posts = hit.get("context_posts")
+    if isinstance(posts, list):
+        return [post for item in posts if isinstance(item, dict) and (post := _structured(item, hit))]
+    return _parsed_context(hit)
+
+
+def _structured(post: dict, hit: dict) -> _ContextPost | None:
+    text = str(post.get("text") or "").strip()
+    if not text:
+        return None
+    handle = str(post.get("author_handle") or "").strip().lstrip("@")
+    author_id = str(post.get("author_x_user_id") or "").strip()
+    creator_id = str(hit.get("author_x_user_id") or "").strip()
+    by_creator = author_id == creator_id if author_id and creator_id else handle.lower() == _creator(hit)
+    label = "Quoting" if post.get("relation") == "quote" else "Context —"
+    return _ContextPost(handle, by_creator, text, f"[{label} @{handle}]: {text}")
+
+
+def _parsed_context(hit: dict) -> list[_ContextPost]:
+    """Posts split out of the flat `context` string older Data Hub builds send.
+
+    Text before the first label, or with no label at all, has no known author.
+    """
+    context = str(hit.get("context") or "").strip()
+    starts = [(m.start(), m.end(), m.group(1)) for m in _CONTEXT_POST_RE.finditer(context)]
+    if not starts or starts[0][0] > 0:
+        starts.insert(0, (0, 0, ""))
+    ends = [start for start, _, _ in starts[1:]] + [len(context)]
+    return [
+        _ContextPost(handle, handle.lower() == _creator(hit), context[body:end].strip(), line)
+        for (start, body, handle), end in zip(starts, ends)
+        if (line := context[start:end].strip())
+    ]
+
+
 def others_context(hit: dict) -> str:
     """What other people wrote in the posts this hit replies to or quotes."""
-    return "\n".join(text for author, text in _context_posts(hit) if author != _creator(hit))
+    return "\n".join(post.line for post in _context_posts(hit) if not post.by_creator)
 
 
 def own_context(hit: dict) -> str:
     """The creator's own earlier posts in the hit's context."""
-    return "\n".join(text for author, text in _context_posts(hit) if author == _creator(hit))
+    return "\n".join(post.line for post in _context_posts(hit) if post.by_creator)
 
 
 READER_SYSTEM = """A health creator on X replied to or quoted other people's posts. An answer
@@ -128,10 +162,9 @@ def _backed_claim(output: _ReaderOutput, hit: dict) -> tuple[str, str]:
         return "", ""
     if approval not in _plain(_own_text(hit)):
         return "", ""
-    for author, text in _context_posts(hit):
-        label = _CONTEXT_POST_RE.match(text)
-        if label and author != _creator(hit) and _plain(claim) in _plain(text[label.end():]):
-            return claim, f"@{label.group(1)}"
+    for post in _context_posts(hit):
+        if post.handle and not post.by_creator and _plain(claim) in _plain(post.text):
+            return claim, f"@{post.handle}"
     return "", ""
 
 
@@ -180,13 +213,15 @@ def read_replies(hits: list[dict], settings: Settings) -> list[tuple[dict, Reply
     creator's words and loses the context: other people's text is never passed on instead.
     """
     replies = [i for i, hit in enumerate(hits) if others_context(hit)]
-    outputs = dict(zip(
-        replies, _read([hits[i] for i in replies], settings, settings.anthropic_reply_model)
-    ))
+    with timed("replies_read_ms") if replies else nullcontext():
+        outputs = dict(zip(
+            replies, _read([hits[i] for i in replies], settings, settings.anthropic_reply_model)
+        ))
     approvals = [i for i, out in outputs.items() if out and _backed_claim(out, hits[i])[0]]
-    confirmed = dict(zip(
-        approvals, _read([hits[i] for i in approvals], settings, settings.anthropic_approval_model)
-    ))
+    with timed("replies_confirm_ms") if approvals else nullcontext():
+        confirmed = dict(zip(
+            approvals, _read([hits[i] for i in approvals], settings, settings.anthropic_approval_model)
+        ))
 
     paired: list[tuple[dict, ReplyReading | None]] = []
     for i, hit in enumerate(hits):

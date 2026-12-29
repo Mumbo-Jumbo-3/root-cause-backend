@@ -45,3 +45,5 @@ class AgentState(TypedDict):
     answer_sources: list[dict]
     cited_answer: str
     usage_records: Annotated[list[dict], operator.add]
+    # Internal per-node timings and status (metering.metered); never part of the public trace.
+    node_telemetry: Annotated[list[dict], operator.add]
