@@ -183,6 +183,7 @@ def _has_strong_evidence(state: AgentState) -> bool:
     if (
         state.get("base_rag_status") == STATUS_ERROR
         or state.get("enrich_rag_status") == STATUS_ERROR
+        or state.get("rag_status") == STATUS_ERROR
     ):
         return False
     if state.get("is_womens_health"):
@@ -887,7 +888,7 @@ Decide:
 
     def sufficiency_gate(state: AgentState):
         _emit_phase("gate", "started")
-        rag_errored = (
+        rag_errored = state.get("rag_status") == STATUS_ERROR or (
             state["base_rag_status"] == STATUS_ERROR
             and state["enrich_rag_status"] == STATUS_ERROR
         )

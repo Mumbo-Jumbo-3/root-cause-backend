@@ -1639,3 +1639,117 @@ def test_each_turn_resets_trace_and_node_telemetry():
     assert nodes.count("classify_womens_health") == 1
     assert nodes.count("claude_synthesize") == 1
     assert [e["phase"] for e in second["trace"]].count("synthesize") == 1
+
+
+def test_rag_merge_timeout_sets_error_status_and_empty_docs():
+    import voyageai.error
+
+    fn = _get_node_func("rag_merge")
+    doc = Document(page_content="magnesium sleep chunk", metadata={"source_path": "a.md"})
+
+    with patch(
+        "health_agent.graph.rerank_documents",
+        side_effect=voyageai.error.Timeout("Request timed out"),
+    ):
+        result = fn(
+            {
+                "messages": [HumanMessage(content="benefits of magnesium")],
+                "question": "benefits of magnesium",
+                "base_rag_docs": [doc],
+                "enrich_rag_docs": [],
+                "base_rag_status": STATUS_SUCCESS,
+                "enrich_rag_status": STATUS_EMPTY,
+            }
+        )
+
+    assert result["merged_rag_docs"] == []
+    assert result["rag_status"] == STATUS_ERROR
+    assert result["rag_context"] == "No relevant documents found."
+    assert _telemetry(result)["status"] == STATUS_ERROR
+
+
+def test_sufficiency_gate_short_circuits_when_rag_merge_errored():
+    # Even when base and enrich succeeded, a rag_merge failure (e.g. Voyage rerank timeout)
+    # leaves merged_rag_docs empty with rag_status == STATUS_ERROR and must route to fallback.
+    tracked_judge = _make_tracked_json_model({"sufficient": True, "reason": "should be ignored"})
+    fn = _get_node_func("sufficiency_gate", judge=tracked_judge)
+
+    result = fn(
+        {
+            **_base_gate_state(
+                trusted_status=STATUS_SUCCESS,
+                base_status=STATUS_SUCCESS,
+                enrich_status=STATUS_SUCCESS,
+            ),
+            "rag_status": STATUS_ERROR,
+            "merged_rag_docs": [],
+        }
+    )
+
+    assert result["sufficient"] is False
+    assert result["gate_reason"]
+    assert _telemetry(result)["meta"] == {"gate_path": "error"}
+    assert tracked_judge.invoke.call_count == 0
+
+
+def test_graph_degrades_gracefully_on_rag_merge_and_grok_timeouts():
+    import httpx
+    import voyageai.error
+
+    tracked_judge = _make_tracked_json_model({"sufficient": True, "reason": "should be skipped"})
+    unrestricted = _make_search_model(error=httpx.ReadTimeout("grok timed out"))
+    captured = {}
+    graph = _build_graph(
+        judge=tracked_judge,
+        unrestricted=unrestricted,
+        claude=_make_claude_model(captured),
+    )
+    doc = Document(page_content="archive chunk", metadata={"source_path": "a.md"})
+    with (
+        patch("health_agent.graph._run_search_retrieval", return_value=[doc]),
+        patch("health_agent.graph.rerank_documents", side_effect=voyageai.error.Timeout("rerank timeout")),
+        patch("health_agent.graph.search_trusted_posts", return_value=[_dh_finding()]),
+    ):
+        result = graph.invoke({"messages": [HumanMessage(content="magnesium for sleep?")]})
+
+    assert result["base_rag_status"] == STATUS_SUCCESS
+    assert result["rag_status"] == STATUS_ERROR
+    assert result["merged_rag_docs"] == []
+    assert result["sufficient"] is False
+    assert tracked_judge.invoke.call_count == 0
+    assert result["unrestricted_search_status"] == STATUS_ERROR
+    assert result["synthesis_ok"] is True
+    assert result["messages"][-1].content == "final answer"
+    telemetry = {entry["node"]: entry for entry in result["node_telemetry"]}
+    assert telemetry["rag_merge"]["status"] == STATUS_ERROR
+    assert telemetry["sufficiency_gate"]["meta"] == {"gate_path": "error"}
+    assert telemetry["unrestricted_grok_search"]["status"] == STATUS_ERROR
+
+
+def test_classifier_and_judge_timeouts_degrade_gracefully():
+    import httpx
+
+    classifier = _make_json_model(error=httpx.ReadTimeout("classifier timeout"))
+    judge = _make_json_model(error=httpx.ReadTimeout("judge timeout"))
+    unrestricted = _make_search_model(
+        content=json.dumps(
+            {"findings": [{"claim": "broad finding", "source_urls": [], "relevance": "direct"}]}
+        )
+    )
+    graph = _build_graph(
+        classifier=classifier,
+        judge=judge,
+        unrestricted=unrestricted,
+        claude=_make_claude_model(),
+    )
+    patches = _patched_rag()
+    with patches[0], patches[1], patches[2]:
+        result = graph.invoke({"messages": [HumanMessage(content="magnesium for sleep?")]})
+
+    assert result["question"] == "magnesium for sleep?"
+    assert result["sufficient"] is False
+    assert result["unrestricted_search_status"] == STATUS_SUCCESS
+    assert result["synthesis_ok"] is True
+    telemetry = {entry["node"]: entry for entry in result["node_telemetry"]}
+    assert telemetry["classify_womens_health"]["status"] == STATUS_ERROR
+    assert telemetry["sufficiency_gate"]["meta"] == {"gate_path": "judge_error"}

@@ -8,8 +8,42 @@ from langchain_xai import ChatXAI
 from health_agent.config import Settings
 from health_agent.metering import record_usage
 
+# Explicit HTTP timeout and retry budgets for upstream LLM / Voyage clients.
+# Keep worst-case wall time bounded under Render's 100s/120s shutdown drain so a dead
+# TCP socket degrades cleanly instead of stalling a user run.
+CLAUDE_CLASSIFIER_TIMEOUT_SECONDS = 15.0
+CLAUDE_CLASSIFIER_MAX_RETRIES = 1
 
-def _search_client(model: str) -> httpx.Client:
+CLAUDE_JUDGE_TIMEOUT_SECONDS = 20.0
+CLAUDE_JUDGE_MAX_RETRIES = 1
+
+CLAUDE_REPLY_TIMEOUT_SECONDS = 15.0
+CLAUDE_REPLY_MAX_RETRIES = 1
+
+CLAUDE_CONVERSATIONAL_TIMEOUT_SECONDS = 30.0
+CLAUDE_CONVERSATIONAL_MAX_RETRIES = 1
+
+# Synthesis streams in production (read timeout is per-chunk idle time, not total duration);
+# 45s also covers non-streaming CLI answers while keeping 2 attempts under the 100s drain.
+CLAUDE_SYNTHESIS_TIMEOUT_SECONDS = 45.0
+CLAUDE_SYNTHESIS_MAX_RETRIES = 1
+
+# Unrestricted Grok x_search legitimately runs 25-55s (non-streaming tool call).
+# Tight connect timeout fails dead sockets fast; max_retries=0 avoids both a 150s stall
+# and billing a duplicate x_search when xAI is simply slow.
+GROK_SEARCH_TIMEOUT = httpx.Timeout(connect=10.0, read=75.0, write=15.0, pool=10.0)
+GROK_SEARCH_MAX_RETRIES = 0
+
+# voyageai passes max_retries to tenacity.stop_after_attempt(), so it counts TOTAL attempts
+# (2 = 1 initial + 1 retry), unlike Anthropic/OpenAI which count retries after the first.
+VOYAGE_TIMEOUT_SECONDS = 15.0
+VOYAGE_MAX_RETRIES = 2
+# Predeploy ingest embeds 128-chunk batches offline; allow more headroom and one extra retry.
+VOYAGE_INGEST_TIMEOUT_SECONDS = 60.0
+VOYAGE_INGEST_MAX_RETRIES = 3
+
+
+def _search_client(model: str, timeout: httpx.Timeout = GROK_SEARCH_TIMEOUT) -> httpx.Client:
     # ChatXAI strips Grok's billable item counts and exact cost during
     # normalization. All three tool-bound searches use non-streaming Responses.
     def capture(response: httpx.Response):
@@ -23,7 +57,7 @@ def _search_client(model: str) -> httpx.Client:
         if isinstance(usage, dict):
             record_usage("xai", model, usage)
 
-    return httpx.Client(event_hooks={"response": [capture]})
+    return httpx.Client(timeout=timeout, event_hooks={"response": [capture]})
 
 
 def _anthropic_thinking_kwargs(model: str) -> dict:
@@ -40,8 +74,10 @@ def _anthropic_thinking_kwargs(model: str) -> dict:
 def get_unrestricted_grok_model(settings: Settings) -> ChatXAI:
     return ChatXAI(
         model=settings.unrestricted_xai_model,
-        http_client=_search_client(settings.unrestricted_xai_model),
+        http_client=_search_client(settings.unrestricted_xai_model, timeout=GROK_SEARCH_TIMEOUT),
         api_key=settings.xai_api_key,
+        timeout=GROK_SEARCH_TIMEOUT,
+        max_retries=GROK_SEARCH_MAX_RETRIES,
         disable_streaming="tool_calling",
         reasoning={"effort": settings.unrestricted_xai_reasoning_effort},
     )
@@ -52,6 +88,8 @@ def get_claude_synthesis_model(settings: Settings) -> ChatAnthropic:
         model=settings.anthropic_synthesis_model,
         api_key=settings.anthropic_api_key,
         max_tokens=8192,
+        timeout=CLAUDE_SYNTHESIS_TIMEOUT_SECONDS,
+        max_retries=CLAUDE_SYNTHESIS_MAX_RETRIES,
         **_anthropic_thinking_kwargs(settings.anthropic_synthesis_model),
     )
 
@@ -60,6 +98,8 @@ def get_claude_conversational_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_conversational_model,
         api_key=settings.anthropic_api_key,
+        timeout=CLAUDE_CONVERSATIONAL_TIMEOUT_SECONDS,
+        max_retries=CLAUDE_CONVERSATIONAL_MAX_RETRIES,
         **_anthropic_thinking_kwargs(settings.anthropic_conversational_model),
     )
 
@@ -68,6 +108,8 @@ def get_claude_judge_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_judge_model,
         api_key=settings.anthropic_api_key,
+        timeout=CLAUDE_JUDGE_TIMEOUT_SECONDS,
+        max_retries=CLAUDE_JUDGE_MAX_RETRIES,
         **_anthropic_thinking_kwargs(settings.anthropic_judge_model),
     )
 
@@ -76,6 +118,8 @@ def get_claude_classifier_model(settings: Settings) -> ChatAnthropic:
     return ChatAnthropic(
         model=settings.anthropic_classifier_model,
         api_key=settings.anthropic_api_key,
+        timeout=CLAUDE_CLASSIFIER_TIMEOUT_SECONDS,
+        max_retries=CLAUDE_CLASSIFIER_MAX_RETRIES,
         **_anthropic_thinking_kwargs(settings.anthropic_classifier_model),
     )
 
@@ -86,14 +130,18 @@ def get_claude_reply_model(settings: Settings, model: str) -> ChatAnthropic:
         model=model,
         api_key=settings.anthropic_api_key,
         max_tokens=1024,
-        timeout=15,
-        max_retries=1,
+        timeout=CLAUDE_REPLY_TIMEOUT_SECONDS,
+        max_retries=CLAUDE_REPLY_MAX_RETRIES,
         **_anthropic_thinking_kwargs(model),
     )
 
 
-@lru_cache(maxsize=2)
-def voyage_client(api_key: str) -> voyageai.Client:
+@lru_cache(maxsize=4)
+def voyage_client(
+    api_key: str,
+    *,
+    timeout: float = VOYAGE_TIMEOUT_SECONDS,
+    max_retries: int = VOYAGE_MAX_RETRIES,
+) -> voyageai.Client:
     # Reuse clients across calls. Each client caches its own tokenizer, so building one per call leaks memory.
-    # Retries ride out a transient 429 or 5xx, which would otherwise fail a whole deploy's ingest.
-    return voyageai.Client(api_key=api_key, max_retries=3)
+    return voyageai.Client(api_key=api_key, timeout=timeout, max_retries=max_retries)

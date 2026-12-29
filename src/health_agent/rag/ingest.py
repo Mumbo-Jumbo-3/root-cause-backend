@@ -14,7 +14,11 @@ from sqlalchemy import delete, func, insert, select
 from health_agent.config import Settings
 from health_agent.db import AgentResource, AgentResourceChunk, get_session_factory
 from health_agent.db.models import EMBEDDING_DIMENSIONS
-from health_agent.models import voyage_client
+from health_agent.models import (
+    VOYAGE_INGEST_MAX_RETRIES,
+    VOYAGE_INGEST_TIMEOUT_SECONDS,
+    voyage_client,
+)
 from health_agent.rag.retriever import labeled_text
 from health_agent.rag.resources import (
     database_resource_manifest,
@@ -142,7 +146,11 @@ def _resource_record(
 
 def _embed_texts(texts: list[str], settings: Settings) -> np.ndarray:
     """Embed chunks as float32 rows, so a full rebuild fits in a small instance's memory."""
-    client = voyage_client(settings.voyage_api_key)
+    client = voyage_client(
+        settings.voyage_api_key,
+        timeout=VOYAGE_INGEST_TIMEOUT_SECONDS,
+        max_retries=VOYAGE_INGEST_MAX_RETRIES,
+    )
     vectors = np.empty((len(texts), EMBEDDING_DIMENSIONS), dtype=np.float32)
     for start in range(0, len(texts), _EMBED_BATCH_SIZE):
         batch = texts[start : start + _EMBED_BATCH_SIZE]

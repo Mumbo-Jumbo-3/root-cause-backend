@@ -201,10 +201,18 @@ def test_embed_texts_batches_documents_into_float32_rows(test_settings: Settings
     )
 
     with (
-        patch("health_agent.rag.ingest.voyage_client", return_value=client),
+        patch("health_agent.rag.ingest.voyage_client", return_value=client) as mock_voyage,
         patch("health_agent.rag.ingest._EMBED_BATCH_SIZE", 2),
     ):
         vectors = _embed_texts(["a", "bb", "ccc"], test_settings)
+
+    from health_agent.models import VOYAGE_INGEST_MAX_RETRIES, VOYAGE_INGEST_TIMEOUT_SECONDS
+
+    mock_voyage.assert_called_once_with(
+        test_settings.voyage_api_key,
+        timeout=VOYAGE_INGEST_TIMEOUT_SECONDS,
+        max_retries=VOYAGE_INGEST_MAX_RETRIES,
+    )
 
     assert vectors.dtype == np.float32
     assert vectors.shape == (3, 1024)
