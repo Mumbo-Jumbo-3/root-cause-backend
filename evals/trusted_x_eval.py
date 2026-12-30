@@ -20,6 +20,10 @@ PYTHONPATH to run it:
     # removed) may get a 403 on this network: set DATA_HUB_DATABASE_URL so they read the
     # posts' text from Data Hub instead.
 
+    # Synthesis only, over saved evidence snapshots (retrieval, gate and fallback held
+    # fixed): measures a synthesis change for about $0.07 a question, then audit/judge it.
+    uv run --env-file .env python evals/trusted_x_eval.py replay --label rp-x --thinking adaptive --effort high
+
     # Invariants for a saved run, no API calls.
     uv run python evals/trusted_x_eval.py summary data-hub
 
@@ -426,6 +430,142 @@ def run(
     print(f"wrote {out}")
     if save_evidence:
         print(f"wrote {ev_out}")
+
+
+def _synthesis_overrides(thinking: str | None, effort: str | None) -> None:
+    """Point the graph's synthesis model at another thinking mode or effort level."""
+    if not thinking and not effort:
+        return
+    import health_agent.graph as graph_module
+    from health_agent import models
+
+    original = models.get_claude_synthesis_model
+
+    def patched(settings):
+        model = original(settings)
+        updates: dict = {}
+        if thinking:
+            updates["thinking"] = None if thinking == "adaptive" else {"type": thinking}
+        if effort:
+            updates["effort"] = effort
+        return model.model_copy(update=updates)
+
+    graph_module.get_claude_synthesis_model = patched
+
+
+def _replay_state(item: dict, snapshot: dict) -> tuple[dict, str]:
+    """The graph state as it stood when synthesis began, and the node that had just run."""
+    from langchain_core.documents import Document
+    from langchain_core.messages import HumanMessage
+
+    statuses = snapshot["statuses"]
+    state = {
+        "messages": [HumanMessage(content=item["question"])],
+        "research_only": True,
+        "route": "research",
+        "question": snapshot["question"],
+        "is_womens_health": bool(snapshot.get("is_womens_health")),
+        "target_handles": snapshot.get("target_handles") or [],
+        "trusted_refined_queries": snapshot.get("trusted_refined_queries") or [],
+        **{f"{name}_status": status for name, status in statuses.items()},
+        "merged_rag_docs": [Document(**doc) for doc in snapshot["merged_rag_docs"]],
+        "trusted_search_findings": snapshot["trusted_search_findings"],
+        "womens_health_search_findings": snapshot["womens_health_search_findings"],
+        "unrestricted_search_findings": snapshot["unrestricted_search_findings"],
+        "sufficient": bool(snapshot.get("sufficient")),
+        "gate_reason": snapshot.get("gate_reason") or "",
+        "run_started_at": time.time(),
+        "synthesis_ok": False,
+        "creator_weights": [],
+        "answer_sources": [],
+        "cited_answer": "",
+    }
+    after = "sufficiency_gate" if statuses.get("unrestricted_search") == "skipped" else "unrestricted_grok_search"
+    if after == "sufficiency_gate":
+        state["sufficient"] = True
+    return state, after
+
+
+def _replay_one(graph, item: dict, snapshot: dict) -> dict:
+    """Synthesis alone over a frozen evidence snapshot; `ttft_seconds` is synthesis TTFT."""
+    config = {"configurable": {"thread_id": f"replay-{item['id']}-{time.time_ns()}"}}
+    state: dict | None = None
+    started = time.perf_counter()
+    ttft_seconds: float | None = None
+    with _capture_telemetry() as telemetry:
+        try:
+            values, after = _replay_state(item, snapshot)
+            graph.update_state(config, values, as_node=after)
+            started = time.perf_counter()
+            for mode, chunk in graph.stream(None, config, stream_mode=["messages", "values"]):
+                if mode == "messages":
+                    if ttft_seconds is None and _is_answer_token(*chunk):
+                        ttft_seconds = round(time.perf_counter() - started, 2)
+                elif mode == "values" and isinstance(chunk, dict):
+                    state = chunk
+            if state is None or not state.get("messages"):
+                raise RuntimeError("Replay produced no answer")
+            row = _answer_row(item, state)
+        except Exception as exc:
+            row = {**item, "error": f"{type(exc).__name__}: {exc}", "synthesis_ok": False}
+    row.update(_telemetry_fields(telemetry.usage_records, telemetry.node_telemetry))
+    row["seconds"] = round(time.perf_counter() - started, 1)
+    row["ttft_seconds"] = ttft_seconds
+    row["evidence_from"] = snapshot.get("label")
+    return row
+
+
+def replay(
+    label: str,
+    sources: list[str],
+    workers: int,
+    only: list[str] | None,
+    *,
+    thinking: str | None = None,
+    effort: str | None = None,
+    force: bool = False,
+) -> None:
+    """Re-run only synthesis over saved `<source>__evidence.jsonl` snapshots.
+
+    Retrieval, gate and fallback search are held fixed, so a change to synthesis (prompt,
+    document layout, thinking, effort) is measured without retrieval noise or cost.
+    """
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from health_agent.config import get_settings
+    from health_agent.graph import build_graph
+
+    items = {i["id"]: i for path in SPLITS.values() for i in json.loads(path.read_text())}
+    snapshots = [
+        json.loads(line)
+        for source in sources
+        for line in (RESULTS / f"{source}__evidence.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+    if only:
+        snapshots = [s for s in snapshots if s["id"] in only]
+    out = RESULTS / f"{label}.jsonl"
+    if out.exists() and not force:
+        sys.exit(f"Refusing to overwrite {out.name}; pick a new --label or pass --force.")
+
+    _synthesis_overrides(thinking, effort)
+    graph = build_graph(get_settings(), checkpointer=MemorySaver())
+    meta = {"label": label, "workers": workers, "replay_of": sources,
+            "thinking": thinking or "default", "effort": effort or "default"}
+    rows: list[dict] = []
+    with out.open("w") as fh, ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
+        futures = {
+            pool.submit(_replay_one, graph, items.get(s["id"], {"id": s["id"], "question": s["question"], "kind": s.get("kind")}), s): idx
+            for idx, s in enumerate(snapshots, 1)
+        }
+        for future in as_completed(futures):
+            row = future.result()
+            rows.append(row)
+            _print_progress(futures[future], len(snapshots), row)
+            fh.write(json.dumps({**meta, **row}) + "\n")
+            fh.flush()
+    summarize(rows, label)
+    print(f"wrote {out}")
 
 
 def _print_progress(idx: int, total: int, row: dict) -> None:
@@ -1029,9 +1169,22 @@ def main() -> None:
     judge_p.add_argument("label_a")
     judge_p.add_argument("label_b")
     judge_p.add_argument("--workers", type=int, default=4)
+    replay_p = sub.add_parser("replay", help="re-run only synthesis over saved evidence")
+    replay_p.add_argument("--label", required=True)
+    replay_p.add_argument("--from", dest="sources", nargs="+", default=["baseline-dev", "baseline-heldout"],
+                          help="runs whose __evidence.jsonl to replay")
+    replay_p.add_argument("--workers", type=int, default=4)
+    replay_p.add_argument("--only", nargs="*", help="question ids to replay")
+    replay_p.add_argument("--thinking", choices=["adaptive", "between_tools"])
+    replay_p.add_argument("--effort", choices=["low", "medium", "high"])
+    replay_p.add_argument("--force", action="store_true")
     summary_p = sub.add_parser("summary")
     summary_p.add_argument("label")
     args = parser.parse_args()
+    if args.command == "replay":
+        replay(args.label, args.sources, args.workers, args.only,
+               thinking=args.thinking, effort=args.effort, force=args.force)
+        return
     if args.command == "run":
         run(
             args.label,

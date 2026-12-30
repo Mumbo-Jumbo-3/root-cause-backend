@@ -55,8 +55,10 @@ def test_claude_synthesis_model():
 
     assert isinstance(model, ChatAnthropic)
     assert model.model == "claude-sonnet-5-5"
-    assert model.max_tokens == 8192
-    assert model.thinking == {"type": "between_tools"}
+    assert model.max_tokens == 16000
+    # Adaptive thinking (the API default) at high effort.
+    assert model.thinking is None
+    assert model.effort == "high"
     assert model.default_request_timeout == CLAUDE_SYNTHESIS_TIMEOUT_SECONDS
     assert model.max_retries == CLAUDE_SYNTHESIS_MAX_RETRIES
     assert model._client.timeout == CLAUDE_SYNTHESIS_TIMEOUT_SECONDS

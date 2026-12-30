@@ -80,6 +80,29 @@ after a local internet drop during the initial pass). Committed under `evals/res
 | Ungrounded claims, total / mean | 184 / 5.26 | 170 / 5.67 | 14 / 2.80 | 63 / 4.20 |
 | Worst | `nad` 10, `milk-supply` 10, `red-light` 9, `bpc-157` 9, `postpartum` 9 | same 5 | `tvns-long-covid` 4, `fiddlehead-ferns` 3, `cassava-cyanide` 3, `hbot-tinnitus` 3, `mugwort-allergy` 1 | `jet-lag-east` 13, `eggs-cholesterol` 7, `tongkat-ali` 7, `blood-pressure` 5, `omega3-dose` 4 |
 
+## Synthesis replay: thinking and effort (2026-12-29)
+
+`trusted_x_eval.py replay` re-ran only `claude_synthesize` over the 50 frozen
+`baseline-dev` + `baseline-heldout` evidence snapshots, so retrieval, gate and fallback were
+identical in every arm. "Thinks" = output tokens / answer chars >= 0.6 (a hidden thinking
+block before the text; production logs show an empty `thinking` block first on these).
+TTFT here is synthesis-only.
+
+| Arm | Thinks | Synth TTFT mean / p90 | Synth cost | Words | Conflicts handled | Ungrounded (mean) |
+| --- | --: | --: | --: | --: | --: | --: |
+| `between_tools`, effort default `high` (control) | 56% | 5.26 / 11.77 | $0.0717 | 568 | 45/50 | 210 (4.20) |
+| adaptive, `low` | 0% | 0.89 / 1.76 | $0.0631 | 481 | 42/50 | 213 (4.26) |
+| adaptive, `medium` | 2% | 1.00 / 1.74 | $0.0644 | 524 | 44/50 | 196 (3.92) |
+| **adaptive, `high`** (shipped) | 98% | 7.94 / 11.40 | $0.0755 | 563 | **49/50** | **174 (3.48)** |
+| adaptive `high` + one document per creator | 96% | 8.41 / 13.76 | $0.0703 | 542 | 45/50 | 186 (3.72) |
+
+Pairwise Opus 5.5 judge, both orders: adaptive `high` beat the control 22-10 (18 ties) and
+`medium` 37-7 (6 ties). Effort works as a switch on this prompt: `low`/`medium` almost never
+think, `high` almost always does, and `between_tools` is a coin flip that thinks on about
+half. Grouping each creator's posts into one plain-text document cut input ~8-11% but lost
+8-35: Claude cited long stretches across a creator's posts, so 41% of X citations came in
+same-creator clumps (4% ungrouped), which the judge read as citation dumping. Not shipped.
+
 ## Previous baseline: `titles-v1`
 
 `cd8a216` (agent as at `27a6e7d`; `glp1-muscle` rerun on `6ef94e8`), 30 dev questions, all

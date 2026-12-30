@@ -62,8 +62,9 @@ def _search_client(model: str, timeout: httpx.Timeout = GROK_SEARCH_TIMEOUT) -> 
 
 def _anthropic_thinking_kwargs(model: str) -> dict:
     # Claude 5.x models enable adaptive thinking by default, adding 5-7s TTFT and hidden output
-    # tokens. Sonnet 5.5 uses "between_tools" to skip pre-response thinking; Sonnet 5 and Haiku 5.5
-    # use "disabled". Older models (e.g. Sonnet 4.6) need no thinking override.
+    # tokens; the internal calls below don't need it. Sonnet 5.5 rejects "disabled" and takes
+    # "between_tools" instead, though without tools it still thinks before about half its
+    # answers. Older models (e.g. Sonnet 4.6) need no thinking override. Synthesis thinks.
     if model == "claude-sonnet-5-5":
         return {"thinking": {"type": "between_tools"}}
     if model in ("claude-sonnet-5", "claude-haiku-5-5"):
@@ -84,13 +85,19 @@ def get_unrestricted_grok_model(settings: Settings) -> ChatXAI:
 
 
 def get_claude_synthesis_model(settings: Settings) -> ChatAnthropic:
+    # Synthesis is where answer quality is made, so it thinks (adaptive, the default) at high
+    # effort. Replayed over the frozen 2026-12-29 baselines, this thought before 98% of answers
+    # (`between_tools` did on 56%, at random) and beat it 22-10 with 18 ties in the pairwise
+    # judge, handling conflicts in 49/50 answers vs 45/50, for ~2.7s more mean TTFT and the
+    # same p90. Medium effort almost never thought and lost to high 7-37. Thinking counts
+    # toward max_tokens: the longest replayed answer used 4,951.
     return ChatAnthropic(
         model=settings.anthropic_synthesis_model,
         api_key=settings.anthropic_api_key,
-        max_tokens=8192,
+        max_tokens=16000,
         timeout=CLAUDE_SYNTHESIS_TIMEOUT_SECONDS,
         max_retries=CLAUDE_SYNTHESIS_MAX_RETRIES,
-        **_anthropic_thinking_kwargs(settings.anthropic_synthesis_model),
+        effort="high",
     )
 
 
