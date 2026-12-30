@@ -190,23 +190,6 @@ def test_what_a_post_responds_to_is_uncitable_context():
     assert "context" not in doc.source
 
 
-def test_a_backed_claim_is_cited_whole_and_credited_to_the_creator():
-    from health_agent.trace import synthesis_documents
-
-    text = "[Agreeing with @stranger: “Sleep matters. It heals.”] Exactly."
-    post = {
-        "handle": "Grimhood", "text": text, "url": "https://x.com/Grimhood/status/9",
-        "x_user_id": "1706137237", "backs_claim": True,
-    }
-    finding = {"claim": text, "relevance": "", "posts": [post]}
-    [doc] = synthesis_documents([], [("Trusted", "x-trusted", [finding])])
-    # One content block, so a citation can't show the claim without the agreement.
-    assert doc.document["source"] == {
-        "type": "content", "content": [{"type": "text", "text": f"@Grimhood: {text}"}]
-    }
-    assert citation_weights([cited("claim", 0)], [doc.source])[0]["x_user_id"] == "1706137237"
-
-
 def test_creators_own_earlier_post_is_cited_and_credited_from_its_own_document():
     from health_agent.data_hub import hit_to_finding
     from health_agent.trace import synthesis_documents

@@ -467,8 +467,6 @@ a search summary). Ground claims directly in what the posts say rather than any 
 and use posts as evidence rather than repeating them verbatim.
 
 Reading trusted posts:
-- A post may open with [Agreeing with @someone: "..."]. The creator backed that claim, so
-  treat it as the creator's view, not @someone's.
 - A post's context may say what the creator was responding to. Use that to understand their
   point, never as a source. If it is a claim they reject, mention it only as what they dispute.
 - The creator's own earlier posts are attached as separate documents when relevant. Take the

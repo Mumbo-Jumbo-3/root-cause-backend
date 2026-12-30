@@ -242,13 +242,13 @@ def test_other_peoples_words_never_leave_an_unread_reply():
     assert "not evidence" in format_posts_for_judge([finding])
 
 
-def test_a_backed_claim_leads_the_creators_words():
+def test_a_reply_carries_only_the_creators_words_and_what_it_was_about():
     hit = {**_hit(1), "own_text": "Exactly.", "context": "[Context — @stranger]: Sleep matters. Buy X."}
-    reading = ReplyReading(about="sleep", backs="Sleep matters.", backs_author="@stranger")
-    post = hit_to_finding(hit, reading)["posts"][0]
-    assert post["text"] == "[Agreeing with @stranger: “Sleep matters.”] Exactly."
+    post = hit_to_finding(hit, ReplyReading(about="sleep"))["posts"][0]
+    assert post["text"] == "Exactly."
     assert post["context"] == "Responding to: sleep"
-    assert "Buy X" not in str(post)
+    assert "Sleep matters" not in str(post) and "Buy X" not in str(post)
+    assert "backs_claim" not in post
 
 
 def test_search_trusted_posts_scopes_target_handles_to_allowed():

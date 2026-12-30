@@ -280,10 +280,6 @@ def finding_document(
         data = str(item["claim"])
         context = why or None
     source: dict[str, object] = {"type": "text", "media_type": "text/plain", "data": data}
-    if post and post.get("backs_claim"):
-        # Claude cites plain text by the sentence, which could show the claim without the
-        # creator's agreement or the reverse. A content block is always cited whole.
-        source = {"type": "content", "content": [{"type": "text", "text": data}]}
     document: dict[str, object] = {
         "type": "document",
         "source": source,

@@ -80,6 +80,32 @@ after a local internet drop during the initial pass). Committed under `evals/res
 | Ungrounded claims, total / mean | 184 / 5.26 | 170 / 5.67 | 14 / 2.80 | 63 / 4.20 |
 | Worst | `nad` 10, `milk-supply` 10, `red-light` 9, `bpc-157` 9, `postpartum` 9 | same 5 | `tvns-long-covid` 4, `fiddlehead-ferns` 3, `cassava-cyanide` 3, `hbot-tinnitus` 3, `mugwort-allergy` 1 | `jet-lag-east` 13, `eggs-cholesterol` 7, `tongkat-ali` 7, `blood-pressure` 5, `omega3-dose` 4 |
 
+## Backed claims removed: `no-backs-dev` & `no-backs-heldout` (2026-12-29)
+
+`757849b` plus the change that drops backed claims from `replies.py` (Haiku passes on only
+the topic, no Sonnet check) and reads every reply in one round (`max_concurrency` 16 -> 40).
+Serial `--workers 1 --save-evidence`, Data Hub `c130641`. Results stay local; the baseline
+files above are unchanged.
+
+| Metric | `baseline-dev` | `no-backs-dev` | `baseline-heldout` | `no-backs-heldout` |
+| ------ | ----: | ----: | ----: | ----: |
+| `replies` mean / p90 ms | 2090 / 3091 | **972 / 1136** | 1991 / 3098 | **982 / 1142** |
+| `trusted_search` cost / q | $0.0089 | $0.0027 | $0.0082 | $0.0026 |
+| Citations off creator's words (must be 0) | 0 | 0 | 0 | 0 |
+| X citations / creators credited | 17.9 / 4.26 | 18.8 / 4.34 | 19.1 / 4.73 | 20.3 / 4.93 |
+| Uncited sentence rate | 0.330 | 0.308 | 0.337 | 0.251 |
+| Vague attributions | 8 in 7 | 2 in 2 | 4 in 4 | 4 in 3 |
+| Conflicts handled (audit) | 0.886 | 0.914 | 0.867 | 0.867 |
+| Ungrounded claims, total / mean (audit) | 184 / 5.26 | 134 / 3.83 | 63 / 4.20 | 56 / 3.73 |
+| Seconds, mean / p90 | 28.0 / 46.5 | 27.2 / 35.7 | 29.5 / 43.1 | 25.4 / 34.4 |
+
+Only the `replies` and `trusted_search` cost rows measure this change alone. The baselines
+predate the sufficiency-gate fast pass (`3a9f064`), high-effort synthesis (`757849b`) and
+Data Hub's halfvec index (`c130641`), so the audit, timing and gate numbers also move with
+those (high effort alone cut ungrounded claims 4.20 -> 3.48 in the replay below). Read them as
+"no regression": attribution stays at 0, and breadth and grounding hold or improve. On the 5
+`fallback` questions X citations went 3.0 -> 3.4 and creators credited 1.8 -> 1.4 (n = 5).
+
 ## Synthesis replay: thinking and effort (2026-12-29)
 
 `trusted_x_eval.py replay` re-ran only `claude_synthesize` over the 50 frozen

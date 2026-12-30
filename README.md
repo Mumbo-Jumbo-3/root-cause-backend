@@ -171,12 +171,11 @@ Known gaps in v3: perspectives still scores lower than the old prompt (7.38 agai
 
 ### Other people's claims
 
-**Only what the creator backed (2026-12-22).** Creators often reply to or quote strangers. Claude used to see those posts with a rule not to use them, and still stated their claims, cited to the creator's reply. Now it never sees them. Claude Haiku 5.5 reads each reply and passes on:
+**Only the creator's words (2026-12-22, simplified 2026-12-29).** Creators often reply to or quote strangers. Claude used to see those posts with a rule not to use them, and still stated their claims, cited to the creator's reply. Now it never sees them. Claude Haiku 5.5 reads each reply and passes on only **what it was about**, as a neutral topic or question ("whether NMN is proven to work").
 
-- **What it was about**, as a neutral topic or question ("whether NMN is proven to work").
-- **A claim the creator backed**, through agreement ("exactly") or praise ("this is a massive trial that provides vital information"). Claude Sonnet 5.5 must confirm each one, and code checks that the approving words are the creator's and that the claim is word for word in the other post. It counts as the creator's view, earns them credit, and is always cited together with their reply.
+Replies that make no health point ("Eager to see the outcome!", a bare "Exactly") are left out. If a reply can't be read, it keeps the creator's words and loses the context.
 
-Replies that make no health point and back nothing ("Eager to see the outcome!") are left out. If a reply can't be read, it keeps the creator's words and loses the context.
+Until 2026-12-29 a claim the creator agreed with ("Exactly") was also passed on, once Claude Sonnet 5.5 confirmed the agreement. Across the 50 baseline questions that added 33 strangers' claims, 10 of them cited and most of them anecdotes, while the second check added about 1.4 s to two thirds of questions. It was removed, so no stranger's words reach an answer at all.
 
 `replies-v1` against `prompt-readable-v3`, same 30 questions:
 
@@ -187,7 +186,7 @@ Replies that make no health point and back nothing ("Eager to see the outcome!")
 
 "Flagged claims" counts sentences a Claude auditor traced to a stranger's post. All 7 in `replies-v1` were checked by hand: five came from creators' own posts, one was a claim the creator backed, and one said what the sources didn't cover. The win margin is borderline (sign test p = 0.05). The step takes about 2 seconds and 0.9 cents for 15 replies.
 
-Known gaps: about 2 of the 25 approvals found across 432 real replies looked doubtful, and a few replies with a brief health point are dropped as saying nothing. A claim can still be cited to the wrong one of a creator's own posts.
+Known gaps: a few replies with a brief health point are dropped as saying nothing. A claim can still be cited to the wrong one of a creator's own posts.
 
 ### Naming creators
 

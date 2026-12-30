@@ -191,16 +191,14 @@ def rerank_hits(question: str, hits: list[dict], settings: Settings, *, max_post
 def hit_to_finding(hit: dict, reading: ReplyReading | None = None) -> dict[str, object]:
     """Adapt a reranked Data Hub hit into the trace & synthesis finding shape.
 
-    The post's text is the creator's own words, led by the claim they backed if there is one,
-    so the citation shows both. Nothing else other people wrote is passed on: `context` holds
-    only the topic or question the post was about and the creator's own earlier posts.
+    The post's text is the creator's own words only. Nothing other people wrote is passed on:
+    `context` holds only the topic or question the post was about and the creator's own
+    earlier posts.
     """
     handle = str(hit.get("author_handle") or "").strip()
     url = str(hit.get("canonical_url") or "").strip()
     raw_own = hit["own_text"] if "own_text" in hit else (hit.get("content") or "")
     content = str(raw_own or "").strip()[:MAX_POST_CHARS]
-    if reading and reading.backs:
-        content = f"[Agreeing with {reading.backs_author}: “{reading.backs}”] {content}"
     notes = [f"Responding to: {reading.about}"] if reading and reading.about else []
     if own := own_context(hit)[:MAX_CONTEXT_CHARS]:
         notes.append(own)
@@ -215,8 +213,6 @@ def hit_to_finding(hit: dict, reading: ReplyReading | None = None) -> dict[str, 
         post["x_user_id"] = x_user_id
     if context:
         post["context"] = context
-    if reading and reading.backs:
-        post["backs_claim"] = True
 
     finding: dict[str, object] = {
         "claim": content,

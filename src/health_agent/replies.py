@@ -1,14 +1,12 @@
-"""What a creator does with the post they reply to or quote.
+"""What the posts a creator replies to or quotes were about.
 
-Other people's words must not reach an answer unless the creator backed them. Synthesis was
-told so and still stated strangers' claims, cited to the creator's reply. So it never sees
-their posts: a small model reads each reply and passes on only the topic or question it was
-about and, if the creator backed a claim, that claim word for word (checked here).
+Other people's words must never reach an answer. Synthesis was told not to use them and still
+stated strangers' claims, cited to the creator's reply. So it never sees their posts: a small
+model reads each reply and passes on only the topic or question it was about.
 """
 
 from __future__ import annotations
 
-import html
 import logging
 import re
 from contextlib import nullcontext
@@ -23,10 +21,8 @@ from health_agent.models import get_claude_reply_model
 
 logger = logging.getLogger(__name__)
 
-MAX_PARALLEL = 16
 MAX_OWN_CHARS = 2000
 MAX_OTHERS_CHARS = 3000
-MAX_BACKED_CHARS = 500
 
 # Where each post starts in older Data Hub's flat `context` string, and who wrote it.
 _CONTEXT_POST_RE = re.compile(r"^\[(?:Context —|Quoting) @(\w{1,15})\]: ", re.MULTILINE)
@@ -99,73 +95,26 @@ it needs to know about them.
 
 - "makes_health_point": true if the creator's own words give health information: a fact,
   advice, an opinion, an experience, or a correction, however brief. False for thanks, jokes, insults,
-  promotion, or a question that asserts nothing ("how is it impossible?").
+  promotion, bare agreement ("Exactly", "Good list"), or a question that asserts nothing
+  ("how is it impossible?").
 - "about": what the creator was responding to, as a short neutral topic or question, so their
   words make sense alone. Include a detail (a dose, a form, a condition) only if the creator's
   words need it. If they reject or correct a claim, ask whether it is true ("whether NMN is
   proven to work"). Never pass on advice, findings, results or stories from the other posts.
   Good: "whether 144 mg of magnesium threonate is enough", "rebuilding the gut after
-  antibiotics", "losing muscle on GLP-1 drugs". Bad: "taking a strong probiotic with every dose".
-- "approving_words": the creator's own words, copied exactly, that agree with or praise what
-  another post says, or null. There are two kinds:
-  - Agreement: "Yes", "Exactly", "That's spot on", "You're correct", "I agree", "This is true".
-  - Praise of the content: "Superb recommendations", "Good list", "Important study", "This is a
-    massive trial that provides vital information". Praise counts even if it comes with a plug.
-  These are not approval: making their own point on the same subject, even one that fits what
-  the other post says; explaining or adding detail; answering a question; "yes" to a question;
-  "interesting"; asking; thanking; congratulating; looking forward to results ("Eager to see
-  the outcome!"); promoting their own episode, article or guide; agreeing with one person
-  while the claim is someone else's; praise followed by "but" or "on the other hand".
-- "backs": if there are approving words, the claim they approve of, copied exactly from the
-  other post. Otherwise null.
-  - It must be a statement, never a question or a topic heading, and it must make sense alone.
-  - If they agree with only part ("true, but..."), copy only that part.
-  - Copy one continuous passage from one post, character for character, 400 characters at
-    most. For a list or a study, copy the most important recommendations or findings. Keep
-    words that limit it, such as "may", "in mice" or "not".
-
-When unsure whether the creator approves of something, use null."""
+  antibiotics", "losing muscle on GLP-1 drugs". Bad: "taking a strong probiotic with every dose"."""
 
 
 class _ReaderOutput(BaseModel):
     makes_health_point: bool
     about: str = Field(description="Neutral topic or question the creator was responding to")
-    approving_words: str | None = Field(description="Creator's approving words, copied, or null")
-    backs: str | None = Field(description="The claim they approve of, copied exactly, or null")
 
 
 @dataclass(frozen=True)
 class ReplyReading:
-    """The only things an answer learns about the posts a creator replied to or quoted."""
+    """The only thing an answer learns about the posts a creator replied to or quoted."""
 
     about: str = ""
-    backs: str = ""
-    backs_author: str = ""
-
-
-_QUOTES = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'"})
-
-
-def _plain(text: str) -> str:
-    return " ".join(html.unescape(text).translate(_QUOTES).split()).lower()
-
-
-def _backed_claim(output: _ReaderOutput, hit: dict) -> tuple[str, str]:
-    """(claim, author) the creator backed, else blanks.
-
-    Both halves are checked: the creator really wrote the approving words, and someone else's
-    post really contains the claim, word for word. A question is never a claim.
-    """
-    claim = " ".join((output.backs or "").split()).strip(' "“”')
-    approval = _plain(output.approving_words or "")
-    if not claim or not approval or claim.endswith("?") or len(claim) > MAX_BACKED_CHARS:
-        return "", ""
-    if approval not in _plain(_own_text(hit)):
-        return "", ""
-    for post in _context_posts(hit):
-        if post.handle and not post.by_creator and _plain(claim) in _plain(post.text):
-            return claim, f"@{post.handle}"
-    return "", ""
 
 
 def _own_text(hit: dict) -> str:
@@ -190,7 +139,9 @@ def _read(hits: list[dict], settings: Settings, model: str) -> list[_ReaderOutpu
     )
     results = reader.batch(
         [[SystemMessage(READER_SYSTEM), HumanMessage(_prompt(hit))] for hit in hits],
-        config={"max_concurrency": MAX_PARALLEL, "tags": ["nostream"]},
+        # As many at once as synthesis takes posts, so every reply is read in one round: at
+        # 16, questions with more replies waited for a second.
+        config={"max_concurrency": settings.data_hub_trusted_max_posts, "tags": ["nostream"]},
         return_exceptions=True,
     )
     outputs: list[_ReaderOutput | None] = []
@@ -217,24 +168,12 @@ def read_replies(hits: list[dict], settings: Settings) -> list[tuple[dict, Reply
         outputs = dict(zip(
             replies, _read([hits[i] for i in replies], settings, settings.anthropic_reply_model)
         ))
-    approvals = [i for i, out in outputs.items() if out and _backed_claim(out, hits[i])[0]]
-    with timed("replies_confirm_ms") if approvals else nullcontext():
-        confirmed = dict(zip(
-            approvals, _read([hits[i] for i in approvals], settings, settings.anthropic_approval_model)
-        ))
 
     paired: list[tuple[dict, ReplyReading | None]] = []
     for i, hit in enumerate(hits):
         output = outputs.get(i)
         if output is None:
             paired.append((hit, None))
-            continue
-        second = confirmed.get(i)
-        backs, author = _backed_claim(second, hit) if second else ("", "")
-        if output.makes_health_point or backs:
-            paired.append((hit, ReplyReading(
-                about=output.about.strip(),
-                backs=backs,
-                backs_author=author,
-            )))
+        elif output.makes_health_point:
+            paired.append((hit, ReplyReading(about=output.about.strip())))
     return paired
