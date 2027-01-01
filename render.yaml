@@ -1,9 +1,9 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
 services:
   - type: web
-    name: root-cause-backend
+    name: biomaxx-backend
     runtime: docker
-    repo: https://github.com/Mumbo-Jumbo-3/root-cause-backend
+    repo: https://github.com/Mumbo-Jumbo-3/biomaxx-backend
     branch: main
     # Keep the service next to the Neon region (AWS us-east-2): RAG makes several queries per question.
     region: ohio

@@ -7,7 +7,7 @@ A LangGraph health agent that answers wellness questions using four kinds of evi
 3. trusted women's-health X accounts (only for women's-health questions)
 4. unrestricted X search (only when the first three are not enough)
 
-Claude writes the final answer. Data Hub searches the 14 tracked X accounts (with Voyage cross-encoder reranking); Grok handles unrestricted X search when evidence is thin. Voyage AI handles embeddings and reranking. Postgres with pgvector stores the archive chunks and conversation checkpoints. The chat UI lives in [root-cause-frontend](https://github.com/Mumbo-Jumbo-3/root-cause-frontend).
+Claude writes the final answer. Data Hub searches the 14 tracked X accounts (with Voyage cross-encoder reranking); Grok handles unrestricted X search when evidence is thin. Voyage AI handles embeddings and reranking. Postgres with pgvector stores the archive chunks and conversation checkpoints. The chat UI lives in [biomaxx-frontend](https://github.com/Mumbo-Jumbo-3/biomaxx-frontend).
 
 <!-- TODO: 30-second demo GIF: ask a question, watch the phases stream, read the answer -->
 
@@ -261,7 +261,7 @@ External agents reach the same research run as the web chat. `POST /mcp` is a st
 
 Agents authenticate with a personal API key (`bmx_live_...`, created at `/connect`, stored only as a SHA-256 hash) or an OAuth 2.1 access token. MCP hosts discover OAuth from the `WWW-Authenticate` challenge, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, register at `/oauth/register` and use authorization code with S256 PKCE. `/oauth/authorize` sends the user to the frontend consent page, which requires Privy. Access tokens last 15 minutes. Refresh tokens rotate, and reusing one revokes the grant. Scopes are `ask` and `balance`. Key and grant management, billing and payouts accept only Privy sessions.
 
-Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts. Production uses the custom domain `https://api.biomaxx.health` (a CNAME to the Render service); OAuth grants are bound to that resource, so changing it makes every connected agent reconnect.
+Set `PUBLIC_BACKEND_URL` to the backend origin agents see. It names the OAuth issuer and the MCP resource, and it is the only host the MCP endpoint accepts. Production uses the custom domain `https://api.biomaxx.health` (a CNAME to the Render service, whose address is still `root-cause-backend.onrender.com` because Render keeps the original subdomain after a rename); OAuth grants are bound to that resource, so changing it makes every connected agent reconnect.
 
 ### Creator earnings and payouts
 
@@ -289,7 +289,7 @@ Moved on October 29, 2026. The Neon database stayed where it was; only the app m
 
 ### Migration from Railway
 
-Moved on October 23, 2026. The Railway database was copied into the Neon project `root-cause` with [`scripts/copy_database.sh`](scripts/copy_database.sh), and every table's row count matched. It was then migrated to `20261023_01`, which drops the retired Catamine tables. Finally, the frontend's `LANGGRAPH_API_URL` was switched to the Cloudflare Worker that served production until the move to Render. Railway's `CATAMINE_*`, `CORS_ORIGINS` and `OPENAI_API_KEY` were not carried over, because nothing reads them.
+Moved on October 23, 2026. The Railway database was copied into the Neon project `biomaxx` (then named `root-cause`) with [`scripts/copy_database.sh`](scripts/copy_database.sh), and every table's row count matched. It was then migrated to `20261023_01`, which drops the retired Catamine tables. Finally, the frontend's `LANGGRAPH_API_URL` was switched to the Cloudflare Worker that served production until the move to Render. Railway's `CATAMINE_*`, `CORS_ORIGINS` and `OPENAI_API_KEY` were not carried over, because nothing reads them.
 
 To reuse the copy script, restore into an empty database before the container first boots. On startup the app creates the LangGraph checkpoint tables, and the restore would then fail on them.
 
