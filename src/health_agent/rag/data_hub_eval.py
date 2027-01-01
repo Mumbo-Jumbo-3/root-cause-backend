@@ -1,4 +1,4 @@
-"""Score Root Cause's trusted-X retrieval: Data Hub search plus Voyage rerank.
+"""Score Biomaxx's trusted-X retrieval: Data Hub search plus Voyage rerank.
 
 The production path (`search_trusted_posts`) minus reading replies and synthesis, so a run
 takes seconds and costs pennies. Each case fixes the classifier's search queries, so only

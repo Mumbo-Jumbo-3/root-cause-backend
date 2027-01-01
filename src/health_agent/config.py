@@ -10,12 +10,12 @@ class Settings(BaseSettings):
     # A blank env var (e.g. an unset Render secret) keeps the default rather than "".
     model_config = {"env_ignore_empty": True}
 
-    public_backend_url: str = "https://api.rootcausehealth.xyz"
+    public_backend_url: str = "https://api.biomaxx.health"
     privy_app_id: str = ""
     privy_app_secret: str = ""
     # PEM public key from Privy Dashboard > Configuration > App settings.
     privy_verification_key: str = ""
-    frontend_url: str = "https://rootcausehealth.xyz"
+    frontend_url: str = "https://biomaxx.health"
     billing_multiplier: Decimal = Field(default=Decimal("3"), ge=0)
     minimum_balance_micro_usd: int = Field(default=250_000, ge=0)
     # Below this, agents are told to mention the balance and the billing link.

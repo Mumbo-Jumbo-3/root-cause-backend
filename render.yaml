@@ -23,9 +23,9 @@ services:
       - key: LANGSMITH_ENDPOINT
         value: https://api.smith.langchain.com
       - key: PUBLIC_BACKEND_URL
-        value: https://api.rootcausehealth.xyz
+        value: https://api.biomaxx.health
       - key: FRONTEND_URL
-        value: https://rootcausehealth.xyz
+        value: https://biomaxx.health
       - key: DATA_HUB_URL
         value: https://data-hub-7wub.onrender.com
       # Secrets: entered in the dashboard when the Blueprint is first applied.

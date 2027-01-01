@@ -28,7 +28,7 @@ def test_keys_shown_once_and_managed_only_by_privy_owner(client, privy):
     assert response.headers["cache-control"] == "no-store"
     key = response.json()
     assert key["key"].startswith(key["prefix"])
-    assert key["prefix"].startswith("rc_live_")
+    assert key["prefix"].startswith("bmx_live_")
     assert len(key["key"]) - len(key["prefix"]) > 30
     assert client.get(keys, headers=bearer(key["key"])).status_code == 401
     assert client.get(keys, headers=other).json()["items"] == []
@@ -191,7 +191,7 @@ def test_pkce_exchange_and_grant_revocation(client, privy, monkeypatch):
         rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         headers = {**token, "Accept": "application/json, text/event-stream"}
         assert client.post("/mcp", headers=headers, json=rpc).status_code == 200
-        call = {**rpc, "method": "tools/call", "params": {"name": "ask_root_cause"}}
+        call = {**rpc, "method": "tools/call", "params": {"name": "ask_biomaxx"}}
         response = client.post("/mcp", headers=headers, json=call)
         assert response.status_code == 403
         assert 'scope="ask"' in response.headers["www-authenticate"]
@@ -236,11 +236,11 @@ def test_skill_is_public_download_with_agent_triggers_and_configured_origin(monk
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/markdown")
     assert 'filename="SKILL.md"' in response.headers["content-disposition"]
-    assert response.text.startswith("---\nname: root-cause\ndescription:")
+    assert response.text.startswith("---\nname: biomaxx\ndescription:")
     assert "micronutrients" in response.text and "software" in response.text
     assert "https://server.example/v1/ask" in response.text
     assert "https://server.example/v1/balance" in response.text
-    assert "Bearer $ROOT_CAUSE_API_KEY" in response.text
+    assert "Bearer $BIOMAXX_API_KEY" in response.text
 
 
 def mcp_call(client, headers, name, **arguments):
@@ -273,15 +273,15 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
                             headers={**bearer(key), "Accept": "application/json, text/event-stream"})
         listed = {tool["name"]: tool for tool in tools.json()["result"]["tools"]}
         assert set(listed) == set(TOOL_SCOPES)
-        assert "supplements" in listed["ask_root_cause"]["description"]
-        assert set(listed["ask_root_cause"]["inputSchema"]["properties"]) == {
+        assert "supplements" in listed["ask_biomaxx"]["description"]
+        assert set(listed["ask_biomaxx"]["inputSchema"]["properties"]) == {
             "question", "conversation_id", "include_trace"}
-        assert listed["ask_root_cause"]["inputSchema"]["properties"]["question"]["maxLength"] == 8000
-        assert listed["ask_root_cause"]["title"] == "Ask Root Cause"
-        assert listed["ask_root_cause"]["annotations"]["destructiveHint"] is False
+        assert listed["ask_biomaxx"]["inputSchema"]["properties"]["question"]["maxLength"] == 8000
+        assert listed["ask_biomaxx"]["title"] == "Ask Biomaxx"
+        assert listed["ask_biomaxx"]["annotations"]["destructiveHint"] is False
         assert listed["get_balance"]["annotations"]["readOnlyHint"] is True
         assert {"answer", "sources", "conversation_id", "usage"} <= set(
-            listed["ask_root_cause"]["outputSchema"]["properties"])
+            listed["ask_biomaxx"]["outputSchema"]["properties"])
         hello = client.post("/mcp", headers={**bearer(key), "Accept": "application/json, text/event-stream"},
                             json={"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {
                                 "protocolVersion": "2025-06-18", "capabilities": {},
@@ -289,7 +289,7 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
         instructions = hello.json()["result"]["instructions"]
         assert "without asking first" in instructions
         assert "relay it before anything of your own" in instructions
-        failed, _ = mcp_call(client, bearer(key), "ask_root_cause", question="x" * 8001)
+        failed, _ = mcp_call(client, bearer(key), "ask_biomaxx", question="x" * 8001)
         assert failed
 
         failed, balance = mcp_call(client, bearer(key), "get_balance")
@@ -297,7 +297,7 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
             "total_usd": "1.00", "paid_usd": "0.00", "promotional_usd": "1.00",
             "low_balance": False, "billing_url": "https://web.example/billing"}
 
-        failed, answer = mcp_call(client, bearer(key), "ask_root_cause", question="Zinc?")
+        failed, answer = mcp_call(client, bearer(key), "ask_biomaxx", question="Zinc?")
         assert not failed
         conversation = answer["conversation_id"]
         assert answer == {
@@ -323,9 +323,9 @@ def test_agents_research_and_check_balance_through_mcp_and_rest(
 
         with db_session_factory.begin() as session:
             session.execute(text("UPDATE credit_accounts SET promo_balance_micro_usd = 249999"))
-        failed, message = mcp_call(client, bearer(key), "ask_root_cause", question="More?")
+        failed, message = mcp_call(client, bearer(key), "ask_biomaxx", question="More?")
         assert failed
-        assert "Insufficient Root Cause credits" in message and "https://web.example/billing" in message
+        assert "Insufficient Biomaxx credits" in message and "https://web.example/billing" in message
     with db_session_factory() as session:
         assert session.execute(text("SELECT count(*) FROM query_billing_records")).scalar() == 2
 
@@ -338,7 +338,7 @@ def test_rest_enforces_oauth_scopes(client, privy):
     denied = client.post("/v1/ask", headers=token, json={"question": "Zinc?"})
     assert denied.status_code == 403
     assert 'scope="ask"' in denied.headers["www-authenticate"]
-    assert client.get("/v1/balance", headers=bearer("rc_live_unknown")).status_code == 401
+    assert client.get("/v1/balance", headers=bearer("bmx_live_unknown")).status_code == 401
     # Management stays Privy-only.
     assert client.get("/v1/billing/ledger", headers=token).status_code == 401
 

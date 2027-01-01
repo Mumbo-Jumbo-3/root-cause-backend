@@ -1,4 +1,4 @@
-"""Search Root Cause's tracked X accounts via Data Hub and rerank with Voyage."""
+"""Search Biomaxx's tracked X accounts via Data Hub and rerank with Voyage."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def _normalize_handles(handles: list[str] | None, allowed: list[str]) -> list[st
 def search_handles(target_handles: list[str] | None, allowed: list[str]) -> list[str]:
     """The creators to search: the targeted ones on `allowed`, else everyone on it.
 
-    Root Cause chooses its creators; Data Hub only searches the handles it is sent.
+    Biomaxx chooses its creators; Data Hub only searches the handles it is sent.
     """
     return _normalize_handles(target_handles, allowed) or _normalize_handles(allowed, allowed) or []
 

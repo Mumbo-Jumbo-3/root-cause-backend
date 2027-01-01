@@ -215,7 +215,7 @@ def test_withdrawal_signs_usdc_with_rent_paid_and_confirms_on_finality(client, p
     programs = [str(transaction.message.account_keys[ix.program_id_index])
                 for ix in transaction.message.instructions]
     assert programs == [str(solana.ATA_PROGRAM), str(solana.TOKEN_PROGRAM), str(solana.MEMO_PROGRAM)]
-    assert transaction.message.instructions[2].data == f"Root Cause creator payout {payout['id']}".encode()
+    assert transaction.message.instructions[2].data == f"Biomaxx creator payout {payout['id']}".encode()
     transfer = transaction.message.instructions[1].data
     assert transfer[0] == 12 and int.from_bytes(transfer[1:9], "little") == 25_000_000 and transfer[9] == 6
     assert creator_state(db_session_factory) == (0, 25_000_000)

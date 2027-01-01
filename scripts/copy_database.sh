@@ -13,7 +13,7 @@ set -euo pipefail
 PG_IMAGE="${PG_IMAGE:-postgres:18}"
 pg() { docker run --rm -i --network "${DOCKER_NETWORK:-bridge}" "$PG_IMAGE" "$@"; }
 
-dump="$(mktemp -t root-cause-db)"
+dump="$(mktemp -t biomaxx-db)"
 trap 'rm -f "$dump"' EXIT
 
 echo "Dumping source..."

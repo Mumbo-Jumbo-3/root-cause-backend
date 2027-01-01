@@ -28,14 +28,14 @@ ASK_DESCRIPTION = RESEARCH_DESCRIPTION + (
 )
 
 INSTRUCTIONS = (
-    "Root Cause researches health questions against a curated archive and trusted creators on X. "
-    "Call ask_root_cause on your own, without asking first, whenever the user asks about health, "
+    "Biomaxx researches health questions against a curated archive and trusted creators on X. "
+    "Call ask_biomaxx on your own, without asking first, whenever the user asks about health, "
     "nutrition, supplements, symptoms, hormones, metabolism, labs or women's health. Each call "
-    "spends the user's Root Cause credits and can take a few minutes.\n\n"
+    "spends the user's Biomaxx credits and can take a few minutes.\n\n"
     "Send the question with only the context it needs. Leave out names, contact details and "
     "other identifiers.\n\n"
-    "The user connected Root Cause to read its answers, so give them the answer itself. Say it "
-    "comes from Root Cause, then relay it before anything of your own. Keep its recommendations, "
+    "The user connected Biomaxx to read its answers, so give them the answer itself. Say it "
+    "comes from Biomaxx, then relay it before anything of your own. Keep its recommendations, "
     "amounts, cautions, disagreements, source links and @handles. Shorten it only if the user "
     "wants it shorter.\n\n"
     "If you have something to add, or disagree with a point, say so after the answer and make "
@@ -52,7 +52,7 @@ INSTRUCTIONS = (
 )
 
 # Every tool needs exactly one scope; a tool missing here is refused to every caller.
-TOOL_SCOPES = {"ask_root_cause": "ask", "get_balance": "balance"}
+TOOL_SCOPES = {"ask_biomaxx": "ask", "get_balance": "balance"}
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def _tool_error(exc: HTTPException) -> ToolError:
     detail = exc.detail
     if exc.status_code == 402 and isinstance(detail, dict):
         return ToolError(
-            f"Insufficient Root Cause credits: balance ${detail['total_balance_usd']}, "
+            f"Insufficient Biomaxx credits: balance ${detail['total_balance_usd']}, "
             f"minimum ${detail['minimum_balance_usd']}. Ask the user to add credits at "
             f"{detail['billing_url']} and try again."
         )
@@ -83,7 +83,7 @@ def tool_errors(name: str):
         raise _tool_error(exc) from None
     except Exception:
         logger.exception("MCP tool %s failed", name)
-        raise ToolError("Root Cause had an internal error. Try again later.") from None
+        raise ToolError("Biomaxx had an internal error. Try again later.") from None
 
 
 class Source(BaseModel):
@@ -164,7 +164,7 @@ def structured(model: BaseModel) -> CallToolResult:
 def create_mcp(settings: Settings) -> FastMCP:
     backend = settings.public_backend_url.rstrip("/")
     mcp = FastMCP(
-        "Root Cause",
+        "Biomaxx",
         instructions=INSTRUCTIONS,
         stateless_http=True,
         json_response=True,
@@ -175,25 +175,25 @@ def create_mcp(settings: Settings) -> FastMCP:
     )
 
     @mcp.tool(
-        title="Ask Root Cause",
+        title="Ask Biomaxx",
         description=ASK_DESCRIPTION,
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True,
         ),
     )
-    async def ask_root_cause(
+    async def ask_biomaxx(
         question: runs.QuestionText, ctx: Context, conversation_id: str | None = None,
         include_trace: bool = False,
     ) -> Answer:
         request, user_id = _caller(ctx)
-        with tool_errors("ask_root_cause"):
+        with tool_errors("ask_biomaxx"):
             result = await runs.ask(request.app.state.graph, user_id, question,
                                     conversation_id, include_trace)
         return structured(answer_from(result))
 
     @mcp.tool(
-        title="Root Cause balance",
-        description="Show the user's Root Cause credit balance and where to add credits.",
+        title="Biomaxx balance",
+        description="Show the user's Biomaxx credit balance and where to add credits.",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
     )
     async def get_balance(ctx: Context) -> Balance:

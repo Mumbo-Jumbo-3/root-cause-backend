@@ -325,7 +325,7 @@ def broadcast(payout_id: UUID) -> None:
         blockhash, last_valid = client.latest_blockhash()
         signed = solana.sign_transfer(settings, solana.wallet_address(row.destination_address),
                                       row.amount_micro_usd, blockhash, last_valid,
-                                      memo=f"Root Cause creator payout {row.id}")
+                                      memo=f"Biomaxx creator payout {row.id}")
     except Exception as exc:
         logger.exception("Could not prepare payout %s", payout_id)
         refund(payout_id, f"Could not prepare the transfer: {type(exc).__name__}", ("pending",))

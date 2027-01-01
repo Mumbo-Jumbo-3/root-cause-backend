@@ -52,7 +52,7 @@ def usage(record: QueryBillingRecord) -> dict:
 def settle(user_id: UUID, run_id: UUID, thread_id: str, message_id: str, values: dict) -> dict:
     """Debit one successful answer and accrue its creator pool in one transaction.
 
-    Promo pays first. Paid may go at most MAX_DEBT below zero; Root Cause absorbs
+    Promo pays first. Paid may go at most MAX_DEBT below zero; Biomaxx absorbs
     the rest. Only paid credit that existed before this run funds creators.
     """
     settings = get_settings()
@@ -252,7 +252,7 @@ def checkout(body: Checkout, principal: Principal = Depends(require_privy)):
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "usd",
         "line_items[0][price_data][unit_amount]": str(body.pack_usd * 100),
-        "line_items[0][price_data][product_data][name]": f"Root Cause credits (${body.pack_usd})",
+        "line_items[0][price_data][product_data][name]": f"Biomaxx credits (${body.pack_usd})",
         "metadata[user_id]": user,
         "metadata[pack_usd]": str(body.pack_usd),
         "payment_intent_data[metadata][user_id]": user,

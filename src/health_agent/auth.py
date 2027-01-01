@@ -203,7 +203,7 @@ def _provision(session: Session, did: str, emails: set[str]) -> UUID:
     return user.id
 
 
-AGENT_TOKEN_PREFIXES = ("rc_live_", "rc_access_")
+AGENT_TOKEN_PREFIXES = ("bmx_live_", "bmx_access_")
 
 
 def _require_scope(request: Request, scope: str) -> Principal:

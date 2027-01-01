@@ -268,12 +268,12 @@ def exchange(form: dict[str, str]):
 
 
 def issue_tokens(db, grant):
-    access = "rc_access_" + token_urlsafe(32)
+    access = "bmx_access_" + token_urlsafe(32)
     response = dict(access_token=access, token_type="Bearer", expires_in=900,
                     scope=" ".join(grant.scopes))
     refresh = None
     if grant.allow_refresh:
-        response["refresh_token"] = "rc_refresh_" + token_urlsafe(32)
+        response["refresh_token"] = "bmx_refresh_" + token_urlsafe(32)
         refresh = digest(response["refresh_token"])
     db.execute(
         text("""

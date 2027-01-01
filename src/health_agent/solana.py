@@ -172,7 +172,7 @@ def alert(message: str, **detail) -> None:
     if url:
         try:
             httpx.post(
-                url, json={"text": f"Root Cause treasury: {message}", **detail}, timeout=10
+                url, json={"text": f"Biomaxx treasury: {message}", **detail}, timeout=10
             ).raise_for_status()
         except httpx.HTTPError:
             logger.exception("Treasury alert webhook failed")
