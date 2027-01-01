@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from health_agent.locked import redact_answer
 from health_agent.nutrient_prompts import build_prompt
 
 CONTENT_ROOT = Path(__file__).parent / "content"
@@ -67,7 +68,7 @@ def get_featured(slug: str) -> dict[str, Any] | None:
     if meta is None:
         return None
     answer = json.loads((FEATURED_ROOT / slug / "answer.json").read_text(encoding="utf-8"))
-    meta["answer"] = {"type": "ai", **answer}
+    meta["answer"] = redact_answer({"type": "ai", **answer})
     return meta
 
 

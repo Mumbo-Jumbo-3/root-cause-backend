@@ -21,6 +21,7 @@ from health_agent.config import get_settings
 from health_agent.db import get_session_factory
 from health_agent.db.billing import QueryBillingRecord
 from health_agent.db.models import Thread, utc_now
+from health_agent.locked import StreamRedactor, redact_answer, redact_trace
 from health_agent.metering import RunTelemetry, capture_run_telemetry
 from health_agent.pricing import price_usage
 
@@ -47,6 +48,7 @@ def serialize_messages(messages: list[Any]) -> list[dict[str, Any]]:
                 for key in ("research_trace", "citations"):
                     if msg.additional_kwargs.get(key):
                         base[key] = msg.additional_kwargs[key]
+                base = redact_answer(base)
             elif msg.type == "tool":
                 base["tool_call_id"] = getattr(msg, "tool_call_id", None)
                 base["name"] = getattr(msg, "name", None)
@@ -158,6 +160,7 @@ class Run:
         ttft_ms = None
         values: dict = {}
         error = None
+        redact = StreamRedactor()
         with capture_run_telemetry() as telemetry:
             try:
                 async for mode, chunk in graph.astream(
@@ -166,8 +169,8 @@ class Run:
                     if ttft_ms is None and mode == "messages" and _is_answer_text(*chunk):
                         ttft_ms = _ms_since(started)
                     if events is not None:
-                        for event in stream_events(mode, chunk):
-                            events.put_nowait(event)
+                        for name, data in stream_events(mode, chunk):
+                            events.put_nowait((name, redact(name, data)))
                 values = (await graph.aget_state(config)).values
                 if not values.get("synthesis_ok"):
                     return values, await asyncio.to_thread(unbilled, self.user_id)
@@ -241,7 +244,7 @@ async def ask(graph: Any, user_id: UUID, question: str, conversation_id: str | N
         "conversation_id": run.thread_id, "usage": charge,
     }
     if include_trace:
-        result["trace"] = answer.additional_kwargs.get("research_trace")
+        result["trace"], _ = redact_trace(answer.additional_kwargs.get("research_trace"))
     return result
 
 

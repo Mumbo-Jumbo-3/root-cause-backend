@@ -230,3 +230,21 @@ def test_an_account_named_for_a_brand_tells_claude_who_writes_it():
 
     assert context("foundmyfitness") == "Written by Dr. Rhonda Patrick (she/her)"
     assert context("Outdoctrination") is None
+
+
+def test_agent_answers_link_each_handle_in_prose_to_x():
+    from health_agent.attribution import link_handles
+
+    river = {"title": "Trusted X accounts — @river", "handle": "river",
+             "url": "https://x.com/river/status/1"}
+    blocks = [{"type": "text", "text": "@AJA_Cortes and @river's view: "}, cited("eat beef.", 0)]
+    # The citation label already links @river to the post, so it is not linked again.
+    assert inline_citations(blocks, [river]) == (
+        "[@AJA_Cortes](https://x.com/AJA_Cortes) and [@river](https://x.com/river)'s view: "
+        "eat beef. ([@river](https://x.com/river/status/1))"
+    )
+    assert inline_citations("Ask @grimhood.", []) == "Ask [@grimhood](https://x.com/grimhood)."
+    # Not handles: emails, URL paths, words longer than X allows, existing links.
+    for text in ("mail me@example.com", "see x.com/@river", "@" + "a" * 16,
+                 "[Guide — Grimhood (@grimhood)](https://example.com)"):
+        assert link_handles(text) == text

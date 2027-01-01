@@ -25,12 +25,17 @@ def _cited_blocks(content: str | list, sources: list[dict]):
 def cited_sources(content: str | list, sources: list[dict]) -> list[dict]:
     """Public source list in citation order, each with the passages the answer relied on.
 
-    Coalesce excerpts from the same work.
+    Coalesce excerpts from the same work. Paid archives get the link to buy the work in
+    place of their passages.
     """
     result = {}
     for _, cited in _cited_blocks(content, sources):
         for source, found in cited:
             public = {k: source[k] for k in ("title", "url", "handle") if source.get(k)}
+            if locked_url := source.get("locked_url"):
+                public |= {"url": locked_url, "locked": True}
+                result.setdefault(tuple(public.items()), {**public, "quotes": []})
+                continue
             quotes = result.setdefault(tuple(public.items()), {**public, "quotes": []})["quotes"]
             quotes.extend(q for q in dict.fromkeys(found) if q and q not in quotes)
     return list(result.values())
@@ -43,6 +48,8 @@ _BEFORE_PAUSE = string.whitespace + ",;:"
 
 
 def _label(source: dict) -> str:
+    if locked_url := source.get("locked_url"):
+        return f"[{source['title']}]({locked_url})"
     if url := source.get("url"):
         return f"[@{source['handle']}]({url})" if source.get("handle") else f"[X post]({url})"
     return source["title"]
@@ -73,14 +80,29 @@ def _continues(text: str, last: dict, start: int, at: int, labels: dict) -> bool
     )
 
 
+# A Markdown link (left alone) or an X handle: 1-15 word characters after "@", not part of
+# an email address, a URL path or a longer word.
+_LINK_OR_HANDLE = re.compile(
+    r"(?P<link>\[[^\]]*\]\([^)]*\))|(?<![\w@/.])@(?P<handle>[A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])"
+)
+
+
+def link_handles(markdown: str) -> str:
+    """Link each @handle in prose to that account on X, leaving existing links alone."""
+    return _LINK_OR_HANDLE.sub(
+        lambda m: m["link"] or f"[@{m['handle']}](https://x.com/{m['handle']})", markdown
+    )
+
+
 def inline_citations(content: str | list, sources: list[dict]) -> str:
     """The answer in Markdown with each claim's sources named and linked beside it.
 
     Consecutive passages from the same sources share one citation, after the last of them.
-    For agents, which see only text. The web app draws chips from offsets instead.
+    For agents, which see only text. The web app draws chips from offsets instead, and links
+    handles as it renders.
     """
     if isinstance(content, str):
-        return content
+        return link_handles(content)
     text, passages = "", []
     for block, cited in _cited_blocks(content, sources):
         start = len(text)
@@ -102,7 +124,7 @@ def inline_citations(content: str | list, sources: list[dict]) -> str:
     for run in runs:
         result += f"{text[cursor:run['at']]} ({', '.join(run['labels'])})"
         cursor = run["at"]
-    return result + text[cursor:]
+    return link_handles(result + text[cursor:])
 
 
 def citation_weights(content: str | list, sources: list[dict]) -> list[dict]:

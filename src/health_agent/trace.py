@@ -13,6 +13,8 @@ from typing import Any
 
 from langchain_core.documents import Document
 
+from health_agent.locked import archive_lock
+
 TRACE_VERSION = 1
 
 _STATUS_ID_RE = re.compile(r"/status(?:es)?/(\d+)")
@@ -338,6 +340,8 @@ def synthesis_documents(archive: list[Document], channels: list[tuple]) -> list[
         info = doc_info(doc)
         document = archive_document(info)
         source = {"title": document["title"], **ARCHIVE_CREATORS.get(info["author"], {})}
+        if lock := archive_lock(info["author"]):
+            source["locked_url"] = lock["url"]
         evidence.append(Evidence(document, str(info["id"]), source))
 
     seen = set()
