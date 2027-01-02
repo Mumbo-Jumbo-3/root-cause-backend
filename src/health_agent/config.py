@@ -90,6 +90,7 @@ class Settings(BaseSettings):
         "ChrisMasterjohn",
         "BradStanfieldMD",
         "theholisticnick",
+        "AbudBakri",
     ]
 
     womens_health_x_accounts: list[str] = [
